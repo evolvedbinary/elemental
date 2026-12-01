@@ -59,6 +59,10 @@
                     <parameter name="mode" value="disk"/>
                     <parameter name="mode" value="memory"/>
                 </trigger>
+                <trigger class="org.exist.repo.AutoDeploymentTrigger">
+                    <parameter name="ignore-autodeploy-system-property" value="true"/>
+                    <parameter name="dir" value="${project.build.testOutputDirectory}/functx"/>
+                </trigger>
             </triggers>
         </startup>
 
