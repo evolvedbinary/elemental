@@ -6,6 +6,7 @@ import io.opentelemetry.api.GlobalOpenTelemetry;
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.common.AttributesBuilder;
 import io.opentelemetry.api.metrics.DoubleCounter;
+import io.opentelemetry.api.metrics.DoubleUpDownCounter;
 import io.opentelemetry.api.metrics.Meter;
 import io.opentelemetry.api.metrics.ObservableLongMeasurement;
 import io.opentelemetry.exporter.logging.LoggingMetricExporter;
@@ -57,6 +58,8 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
     @Nullable private OpenTelemetrySdk openTelemetrySdk = null;
     @Nullable private RuntimeTelemetry runtimeTelemetry = null;
     private TelemetryData telemetryData;
+
+    private DoubleCounter expathPackagesCounter;
 
     private List<PeriodicMetricReader> periodicMetricReaderList = new ArrayList<>();
 
@@ -114,10 +117,11 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
         Attributes attributes = Attributes.builder()
                 .put(stringKey("service.name"), telemetryData.serviceName())
                 .put(stringKey("host.name"), telemetryData.hostName())
-                .put(stringKey("service.version"), Version.getVersion() + "; " + Version.getGitCommit())
-                .put(stringKey("Java.version"), "21")
-                .put(stringKey("elemental.git.commit"), SystemProperties.getInstance().getSystemProperty("git-commit"))
+                .put(stringKey("service.version"), Version.getVersion())
+                .put(stringKey("java.version"), System.getProperty("java.specification.version"))
+                .put(stringKey("elemental.git.commit"), Version.getGitCommit())
                 .put(stringKey("elemental.vendor"), SystemProperties.getInstance().getSystemProperty("vendor"))
+                .put(stringKey("elemental.vendor.url"), SystemProperties.getInstance().getSystemProperty("vendor-url"))
                 .build();
         final Resource resource = Resource.getDefault().merge(
                 Resource.create(attributes));
@@ -142,20 +146,24 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
         // Send some metrics and they will hold all of the resources attributes
 
         Meter meter = openTelemetrySdk.getMeter("xyz.elemental.otel");
-        meter.gaugeBuilder("app.info")
-                .ofLongs()
-                .setDescription("1 per running instance")
-                .buildWithCallback(m -> m.record(1));
+
+        this.expathPackagesCounter = meter.counterBuilder("expath.number")
+                .ofDoubles()
+                .setDescription("Number of installed EXPath packages")
+                .build();
+        expathPackagesCounter.add(1, Attributes.of(
+                stringKey("package_name"), "value1"
+        ));
+
+        expathPackagesCounter.add(2, Attributes.of(
+                stringKey("package_name"), "value2"
+        ));
+
+        expathPackagesCounter.add(3, Attributes.of(
+                stringKey("package_name"), "value3"
+        ));
 
 
-        ObservableLongMeasurement expathPackagesCounter = meter.gaugeBuilder("expath.number")
-                .ofLongs()
-                .setDescription("Number of installed Expath packages")
-                .buildObserver();
-        expathPackagesCounter.record(1);
-        expathPackagesCounter.record(2);
-        expathPackagesCounter.record(3);
-        expathPackagesCounter.record(4);
 
         // How do we get installed packages? are we even in a stage that they are installed already?
         // we need the package info as well
@@ -168,6 +176,19 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
 
     }
 
+    public void updateInstalledPkgList(String pkgName, String pkgVersion) {
+        int idx = 4;
+        this.expathPackagesCounter.add(idx, Attributes.builder()
+                .put(stringKey("package.name"), pkgName)
+                .put(stringKey("package.version"), pkgVersion)
+                .build()
+        );
+
+    }
+
+    public DoubleCounter getExpathPackagesCounter() {
+        return expathPackagesCounter;
+    }
 
     @Override
     public void shutdown() {

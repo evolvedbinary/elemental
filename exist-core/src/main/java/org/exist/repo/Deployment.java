@@ -83,6 +83,7 @@ import xyz.elemental.mediatype.MediaType;
 import xyz.elemental.mediatype.MediaTypeResolver;
 import xyz.elemental.mediatype.StorageType;
 import xyz.elemental.mediatype.impl.MediaTypeImpl;
+import org.exist.storage.xyz.elemental.otel.OpenTelemetryBrokerPoolService;
 
 import javax.annotation.Nullable;
 import java.io.BufferedInputStream;
@@ -311,6 +312,8 @@ public class Deployment {
             repo.get().reportAction(ExistRepository.Action.INSTALL, pkg.getName());
 
             LOG.info("Deploying package {}", pkgName);
+
+            // This is nice place to trigger the mesurrement of installed packaged
             return deploy(broker, transaction, pkgName, repo, null);
         }
 
@@ -498,6 +501,13 @@ public class Deployment {
                 // store repo.xml, filtering out the default user's password
                 storeRepoXML(broker, transaction, repoXML, targetCollection, requestedPerms);
 
+                // TODO(YB): we can pick up installed packages info from here and trasmit OpenTelementry data
+                // One question at this stage do we have all the info about package and any dependencies it isntalled
+                // We want the packages name and version
+
+                // OpenTelemetry info
+
+
                 // run the post-setup query if present
                 final Optional<ElementImpl> postSetup = findElement(repoXML, POST_SETUP_ELEMENT);
                 final Optional<String> postSetupPath = postSetup.map(ElementImpl::getStringValue).filter(s -> !s.isEmpty());
@@ -624,6 +634,7 @@ public class Deployment {
      */
     private void uninstall(final DBBroker broker, final Txn transaction, final Package pkg, final Optional<ElementImpl> target)
             throws PackageException {
+        // TODO(YB): we can gether the un install measurements from here
         // determine target collection
         final Optional<String> targetPath = target.map(ElementImpl::getStringValue).filter(s -> !s.isEmpty());
         final XmldbURI targetCollection = targetPath.map(s -> XmldbURI.create(getTargetCollection(broker, s)))
