@@ -8,6 +8,7 @@ import io.opentelemetry.api.common.AttributesBuilder;
 import io.opentelemetry.api.metrics.DoubleCounter;
 import io.opentelemetry.api.metrics.DoubleUpDownCounter;
 import io.opentelemetry.api.metrics.Meter;
+import io.opentelemetry.api.metrics.ObservableLongGauge;
 import io.opentelemetry.api.metrics.ObservableLongMeasurement;
 import io.opentelemetry.exporter.logging.LoggingMetricExporter;
 import io.opentelemetry.instrumentation.log4j.appender.v2_17.OpenTelemetryAppender;
@@ -30,6 +31,7 @@ import org.exist.util.Configuration;
 import org.exist.util.Configuration.TelemetryExporter;
 import org.exist.util.Configuration.TelemetryData;
 import org.exist.SystemProperties;
+import org.expath.pkg.repo.Package;
 import org.expath.pkg.repo.Packages;
 
 import javax.annotation.Nullable;
@@ -41,7 +43,7 @@ import java.util.Optional;
 import static io.opentelemetry.api.common.AttributeKey.stringKey;
 
 public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
-    private static final Logger LOG = LogManager.getLogger(Configuration.class); //Logger
+    private static final Logger LOG = LogManager.getLogger(Configuration.class); // Logger
 
     // org.exist.util.Configuration properties
     public final static String SERVICE_NAME = "service-name";
@@ -53,20 +55,28 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
     public final static String PROTOCOL = "protocol";
     public final static String ENABLED = "enabled";
     public final static String INTERVAL = "interval";
-    public final static String COLLECTOR_URI =  "collector-uri";
+    public final static String COLLECTOR_URI = "collector-uri";
 
-    @Nullable private OpenTelemetrySdk openTelemetrySdk = null;
-    @Nullable private RuntimeTelemetry runtimeTelemetry = null;
+    @Nullable
+    private OpenTelemetrySdk openTelemetrySdk = null;
+    @Nullable
+    private RuntimeTelemetry runtimeTelemetry = null;
     private TelemetryData telemetryData;
 
-    private DoubleCounter expathPackagesCounter;
+    private static final AttributeKey<String> PACKAGE_NAME = stringKey("elemental.expath.package.name");
+    private static final AttributeKey<String> PACKAGE_ABBREV = stringKey("elemental.expath.package.abbrev");
+    private static final AttributeKey<String> PACKAGE_VERSION = stringKey("elemental.expath.package.version");
+
+    @Nullable
+    private ObservableLongGauge expathPackagesGauge = null;
 
     private List<PeriodicMetricReader> periodicMetricReaderList = new ArrayList<>();
 
     @Override
     public void configure(final Configuration configuration) throws BrokerPoolServiceException {
         this.telemetryData = (TelemetryData) configuration.getProperty("telemetry");
-        final List<TelemetryExporter> telemetryExporters = (List<TelemetryExporter>) configuration.getProperty("telemetry.exporters");
+        final List<TelemetryExporter> telemetryExporters = (List<TelemetryExporter>) configuration
+                .getProperty("telemetry.exporters");
 
         if (telemetryExporters == null) {
             return;
@@ -76,16 +86,15 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
             if (!exporter.enabled()) {
                 continue;
             }
-            //TODO(YB) choose the right  PeriodicMetricReader based on protocol
+            // TODO(YB) choose the right PeriodicMetricReader based on protocol
             final PeriodicMetricReader periodicMetricReader = PeriodicMetricReader.builder(
-                            OtlpGrpcMetricExporter.builder()
-                                    .setEndpoint(String.valueOf(exporter.collecctorUri()))
-                                    .build())
+                    OtlpGrpcMetricExporter.builder()
+                            .setEndpoint(String.valueOf(exporter.collecctorUri()))
+                            .build())
                     .setInterval(exporter.interval())
                     .build();
             this.periodicMetricReaderList.add(periodicMetricReader);
         }
-
 
     }
 
@@ -96,7 +105,8 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
             return;
         }
 
-        // if there is no service name configured, use the instance id (i.e. brokerPool id)
+        // if there is no service name configured, use the instance id (i.e. brokerPool
+        // id)
         if (telemetryData.serviceName() == null) {
             this.telemetryData = new TelemetryData(brokerPool.getId(), telemetryData.hostName());
         }
@@ -104,15 +114,15 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
         // TODO(YB) development.enviremnt dev prod //todo read the docs
 
         // Load Resources
-//        vendor=Evolved Binary Ltd
-//        vendor-url=https://www.elemental.xyz
-//        product-name=Elemental
-//        product-version=${project.version}
-//        product-build=${project.build.outputTimestamp}
-//        git-branch=${build-version}
-//        git-commit=${build-commit}
-//        git-commit-timestamp=${build-tstamp}
-//        exist-db-expath-pkg-compatible-version=${exist-db.expath.pkg.compatible.version}
+        // vendor=Evolved Binary Ltd
+        // vendor-url=https://www.elemental.xyz
+        // product-name=Elemental
+        // product-version=${project.version}
+        // product-build=${project.build.outputTimestamp}
+        // git-branch=${build-version}
+        // git-commit=${build-commit}
+        // git-commit-timestamp=${build-tstamp}
+        // exist-db-expath-pkg-compatible-version=${exist-db.expath.pkg.compatible.version}
         // TODO(YB) The resources should be built in a new function/class
         Attributes attributes = Attributes.builder()
                 .put(stringKey("service.name"), telemetryData.serviceName())
@@ -141,57 +151,49 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
         // register the JVM instruments
         this.runtimeTelemetry = RuntimeTelemetry.create(this.openTelemetrySdk);
 
-//        OpenTelemetryAppender.install(openTelemetrySdk);
+        // OpenTelemetryAppender.install(openTelemetrySdk);
 
         // Send some metrics and they will hold all of the resources attributes
 
         Meter meter = openTelemetrySdk.getMeter("xyz.elemental.otel");
 
-        this.expathPackagesCounter = meter.counterBuilder("expath.number")
-                .ofDoubles()
-                .setDescription("Number of installed EXPath packages")
-                .build();
-        expathPackagesCounter.add(1, Attributes.of(
-                stringKey("package_name"), "value1"
-        ));
-
-        expathPackagesCounter.add(2, Attributes.of(
-                stringKey("package_name"), "value2"
-        ));
-
-        expathPackagesCounter.add(3, Attributes.of(
-                stringKey("package_name"), "value3"
-        ));
-
-
-
-        // How do we get installed packages? are we even in a stage that they are installed already?
-        // we need the package info as well
-        // maybe we add it to org/expath/pkg/repo/Repository.java
-        // so when ever you install a new package it gets picked up
-        // org.exist.repo.Deployment.installAndDeploy(org.exist.storage.DBBroker, org.exist.storage.txn.Txn, org.expath.pkg.repo.XarSource, org.exist.repo.PackageLoader, boolean)
-        // seems a better place, it's in the same package and we don't have to introduce any new dependency
-
-
-
+        this.expathPackagesGauge = meter.gaugeBuilder("elemental.expath.packages")
+                .ofLongs()
+                .setDescription("Installed EXPath packages")
+                .buildWithCallback(measurement -> recordInstalledPackages(brokerPool, measurement));
     }
 
-    public void updateInstalledPkgList(String pkgName, String pkgVersion) {
-        int idx = 4;
-        this.expathPackagesCounter.add(idx, Attributes.builder()
-                .put(stringKey("package.name"), pkgName)
-                .put(stringKey("package.version"), pkgVersion)
-                .build()
-        );
+    private static void recordInstalledPackages(final BrokerPool brokerPool,
+            final ObservableLongMeasurement measurement) {
+        final Optional<ExistRepository> repo = brokerPool.getExpathRepo();
+        if (repo.isEmpty()) {
+            return;
+        }
 
-    }
+        final List<Packages> installed;
+        try {
+            installed = new ArrayList<>(repo.get().getParentRepo().listPackages());
+        } catch (final RuntimeException e) {
+            LOG.warn("Unable to list installed EXPath packages for telemetry: {}", e.getMessage());
+            return;
+        }
 
-    public DoubleCounter getExpathPackagesCounter() {
-        return expathPackagesCounter;
+        for (final Packages packages : installed) {
+            for (final Package pkg : packages.packages()) {
+                measurement.record(1, Attributes.of(
+                        PACKAGE_NAME, pkg.getName(),
+                        PACKAGE_ABBREV, pkg.getAbbrev(),
+                        PACKAGE_VERSION, pkg.getVersion()));
+            }
+        }
     }
 
     @Override
     public void shutdown() {
+        if (expathPackagesGauge != null) {
+            expathPackagesGauge.close();
+            expathPackagesGauge = null;
+        }
         if (runtimeTelemetry != null) {
             runtimeTelemetry.close();
             runtimeTelemetry = null;
