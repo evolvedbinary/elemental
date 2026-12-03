@@ -115,12 +115,28 @@ public class ExpathPkgMgmtServlet extends AbstractExistHttpServlet {
                 } else {
                     detail = detailParam;
                 }
-                if (accept != null && accept.startsWith(MediaType.APPLICATION_XML)) {
-                    writePackageListXml(response, getContainerEncoding(), broker, repo.get(), detail);
-                } else if (accept != null && accept.startsWith(MediaType.APPLICATION_JSON)) {
-                    writePackageListJson(response, getContainerEncoding(), broker, repo.get(), detail);
+                final String path = request.getPathInfo();
+                if (path == null || path.isEmpty() || "/".equals(path)) {
+                    if (accept != null && accept.startsWith(MediaType.APPLICATION_XML)) {
+                        writePackageListXml(response, getContainerEncoding(), broker, repo.get(), detail);
+                    } else if (accept != null && accept.startsWith(MediaType.APPLICATION_JSON)) {
+                        writePackageListJson(response, getContainerEncoding(), broker, repo.get(), detail);
+                    } else {
+                        response.sendError(HttpServletResponse.SC_NOT_ACCEPTABLE, "Unsupported Accept header: " + accept);
+                    }
                 } else {
-                    response.sendError(HttpServletResponse.SC_NOT_ACCEPTABLE, "Unsupported Accept header: " + accept);
+                    // whatever name is in the address
+                    final String abbrev = path.substring(1);
+                    final Optional<Package> pkg = getPackageByAbbrev(abbrev, repo);
+                    if (!pkg.isPresent()) {
+                        response.sendError(HttpServletResponse.SC_NOT_FOUND, "Package not found: " + abbrev);
+                    } else if (accept != null && accept.startsWith(MediaType.APPLICATION_XML)) {
+                        writePackageMetadataXml(response, getContainerEncoding(), broker, pkg.get(), detail);
+                    } else if (accept != null && accept.startsWith(MediaType.APPLICATION_JSON)) {
+                        writePackageMetadataJson(response, getContainerEncoding(), broker, pkg.get(), detail);
+                    } else {
+                        response.sendError(HttpServletResponse.SC_NOT_ACCEPTABLE, "Unsupported Accept header: " + accept);
+                    }
                 }
             } else {
                 throw new ServletException("EXPath repository not available");
@@ -158,70 +174,7 @@ public class ExpathPkgMgmtServlet extends AbstractExistHttpServlet {
             serializer.startElement(PKG_API_NS, PACKAGE_LIST_ELEMENT, PACKAGE_LIST_ELEMENT, attrs);
 
             for (final Packages pkgs : repo.getParentRepo().listPackages()) {
-                final Package pkg = pkgs.latest();
-                attrs.clear();
-                attrs.addAttribute(XMLConstants.NULL_NS_URI, NAME_ATTR, NAME_ATTR, "CDATA", pkgs.name());
-                attrs.addAttribute(XMLConstants.NULL_NS_URI, ABBREV_ATTR, ABBREV_ATTR, "CDATA", pkg.getAbbrev());
-                attrs.addAttribute(XMLConstants.NULL_NS_URI, VERSION_ATTR, VERSION_ATTR, "CDATA", pkg.getVersion());
-                attrs.addAttribute(XMLConstants.NULL_NS_URI, SPEC_ATTR, SPEC_ATTR, "CDATA", PKG_SPEC_VERSION);
-                serializer.startElement(PKG_NS, PACKAGE_ELEMENT, PACKAGE_ELEMENT, attrs);
-
-                if (DETAIL_MEDIUM.equals(detail) || DETAIL_FULL.equals(detail)) {
-                    final DocumentImpl descriptor = getPackageDescriptor(broker, getPackageDir(pkg));
-                    if (descriptor != null) {
-
-                        final Optional<ElementImpl> title = findElement(descriptor, TITLE_ELEMENT);
-                        if (title.isPresent()) {
-                            attrs.clear();
-                            serializer.startElement(PKG_NS, TITLE_ELEMENT.getLocalPart(), TITLE_ELEMENT.getLocalPart(), attrs);
-                            final String titleStr = title.get().getStringValue();
-                            serializer.characters(titleStr.toCharArray(), 0, titleStr.length());
-                            serializer.endElement(PKG_NS, TITLE_ELEMENT.getLocalPart(), TITLE_ELEMENT.getLocalPart());
-                        }
-
-                        if (DETAIL_FULL.equals(detail)) {
-                            final InMemoryNodeSet deps = findElements(descriptor, DEPENDENCY_ELEMENT);
-                            for (final SequenceIterator i = deps.iterate(); i.hasNext(); ) {
-                                final Element dependency = (Element) i.nextItem();
-                                attrs.clear();
-
-                                @Nullable final String pkgName = nullIfEmpty(dependency.getAttribute(PACKAGE_ATTR));
-                                if (pkgName != null) {
-                                    attrs.addAttribute(XMLConstants.NULL_NS_URI, PACKAGE_ATTR, PACKAGE_ATTR, "CDATA", pkgName);
-                                }
-                                @Nullable final String processor = nullIfEmpty(dependency.getAttribute(PROCESSOR_ATTR));
-                                if (processor != null) {
-                                    attrs.addAttribute(XMLConstants.NULL_NS_URI, PROCESSOR_ATTR, PROCESSOR_ATTR, "CDATA", processor);
-                                }
-                                @Nullable final String versionStr = nullIfEmpty(dependency.getAttribute(VERSION_ATTR));
-                                if (versionStr != null) {
-                                    attrs.addAttribute(XMLConstants.NULL_NS_URI, VERSION_ATTR, VERSION_ATTR, "CDATA", versionStr);
-                                }
-                                @Nullable final String versions = nullIfEmpty(dependency.getAttribute(VERSIONS_ATTR));
-                                if (versions != null) {
-                                    attrs.addAttribute(XMLConstants.NULL_NS_URI, VERSIONS_ATTR, VERSIONS_ATTR, "CDATA", versions);
-                                }
-                                @Nullable final String semVer = nullIfEmpty(dependency.getAttribute(SEMVER_ATTR));
-                                if (semVer != null) {
-                                    attrs.addAttribute(XMLConstants.NULL_NS_URI, SEMVER_ATTR, SEMVER_ATTR, "CDATA", semVer);
-                                }
-                                @Nullable final String semVerMin = nullIfEmpty(dependency.getAttribute(SEMVER_MIN_ATTR));
-                                if (semVerMin != null) {
-                                    attrs.addAttribute(XMLConstants.NULL_NS_URI, SEMVER_MIN_ATTR, SEMVER_MIN_ATTR, "CDATA", semVerMin);
-                                }
-                                @Nullable final String semVerMax = nullIfEmpty(dependency.getAttribute(SEMVER_MAX_ATTR));
-                                if (semVerMax != null) {
-                                    attrs.addAttribute(XMLConstants.NULL_NS_URI, SEMVER_MAX_ATTR, SEMVER_MAX_ATTR, "CDATA", semVerMax);
-                                }
-
-                                serializer.startElement(PKG_NS, DEPENDENCY_ELEMENT.getLocalPart(), DEPENDENCY_ELEMENT.getLocalPart(), attrs);
-                                serializer.endElement(PKG_NS, DEPENDENCY_ELEMENT.getLocalPart(), DEPENDENCY_ELEMENT.getLocalPart());
-                            }
-                        }
-                    }
-                }
-
-                serializer.endElement(PKG_NS, PACKAGE_ELEMENT, PACKAGE_ELEMENT);
+                writePackageXml(serializer, broker, pkgs.latest(), detail);
             }
 
             serializer.endElement(PKG_API_NS, PACKAGE_LIST_ELEMENT, PACKAGE_LIST_ELEMENT);
@@ -231,6 +184,99 @@ public class ExpathPkgMgmtServlet extends AbstractExistHttpServlet {
         } catch (final SAXException e) {
             // should never happen
             LOG.warn("Error while serializing package list: {}", e.getMessage(), e);
+        } finally {
+            if (serializer != null) {
+                SerializerPool.getInstance().returnObject(serializer);
+            }
+        }
+    }
+
+    private void writePackageXml(final SAXSerializer serializer, final DBBroker broker, final Package pkg,
+                                 final String detail) throws SAXException, PackageException, XPathException {
+        final AttributesImpl attrs = new AttributesImpl();
+        attrs.addAttribute(XMLConstants.NULL_NS_URI, NAME_ATTR, NAME_ATTR, "CDATA", pkg.getName());
+        attrs.addAttribute(XMLConstants.NULL_NS_URI, ABBREV_ATTR, ABBREV_ATTR, "CDATA", pkg.getAbbrev());
+        attrs.addAttribute(XMLConstants.NULL_NS_URI, VERSION_ATTR, VERSION_ATTR, "CDATA", pkg.getVersion());
+        attrs.addAttribute(XMLConstants.NULL_NS_URI, SPEC_ATTR, SPEC_ATTR, "CDATA", PKG_SPEC_VERSION);
+        serializer.startElement(PKG_NS, PACKAGE_ELEMENT, PACKAGE_ELEMENT, attrs);
+
+        if (DETAIL_MEDIUM.equals(detail) || DETAIL_FULL.equals(detail)) {
+            final DocumentImpl descriptor = getPackageDescriptor(broker, getPackageDir(pkg));
+            if (descriptor != null) {
+
+                final Optional<ElementImpl> title = findElement(descriptor, TITLE_ELEMENT);
+                if (title.isPresent()) {
+                    attrs.clear();
+                    serializer.startElement(PKG_NS, TITLE_ELEMENT.getLocalPart(), TITLE_ELEMENT.getLocalPart(), attrs);
+                    final String titleStr = title.get().getStringValue();
+                    serializer.characters(titleStr.toCharArray(), 0, titleStr.length());
+                    serializer.endElement(PKG_NS, TITLE_ELEMENT.getLocalPart(), TITLE_ELEMENT.getLocalPart());
+                }
+
+                if (DETAIL_FULL.equals(detail)) {
+                    final InMemoryNodeSet deps = findElements(descriptor, DEPENDENCY_ELEMENT);
+                    for (final SequenceIterator i = deps.iterate(); i.hasNext(); ) {
+                        final Element dependency = (Element) i.nextItem();
+                        attrs.clear();
+
+                        @Nullable final String pkgName = nullIfEmpty(dependency.getAttribute(PACKAGE_ATTR));
+                        if (pkgName != null) {
+                            attrs.addAttribute(XMLConstants.NULL_NS_URI, PACKAGE_ATTR, PACKAGE_ATTR, "CDATA", pkgName);
+                        }
+                        @Nullable final String processor = nullIfEmpty(dependency.getAttribute(PROCESSOR_ATTR));
+                        if (processor != null) {
+                            attrs.addAttribute(XMLConstants.NULL_NS_URI, PROCESSOR_ATTR, PROCESSOR_ATTR, "CDATA", processor);
+                        }
+                        @Nullable final String versionStr = nullIfEmpty(dependency.getAttribute(VERSION_ATTR));
+                        if (versionStr != null) {
+                            attrs.addAttribute(XMLConstants.NULL_NS_URI, VERSION_ATTR, VERSION_ATTR, "CDATA", versionStr);
+                        }
+                        @Nullable final String versions = nullIfEmpty(dependency.getAttribute(VERSIONS_ATTR));
+                        if (versions != null) {
+                            attrs.addAttribute(XMLConstants.NULL_NS_URI, VERSIONS_ATTR, VERSIONS_ATTR, "CDATA", versions);
+                        }
+                        @Nullable final String semVer = nullIfEmpty(dependency.getAttribute(SEMVER_ATTR));
+                        if (semVer != null) {
+                            attrs.addAttribute(XMLConstants.NULL_NS_URI, SEMVER_ATTR, SEMVER_ATTR, "CDATA", semVer);
+                        }
+                        @Nullable final String semVerMin = nullIfEmpty(dependency.getAttribute(SEMVER_MIN_ATTR));
+                        if (semVerMin != null) {
+                            attrs.addAttribute(XMLConstants.NULL_NS_URI, SEMVER_MIN_ATTR, SEMVER_MIN_ATTR, "CDATA", semVerMin);
+                        }
+                        @Nullable final String semVerMax = nullIfEmpty(dependency.getAttribute(SEMVER_MAX_ATTR));
+                        if (semVerMax != null) {
+                            attrs.addAttribute(XMLConstants.NULL_NS_URI, SEMVER_MAX_ATTR, SEMVER_MAX_ATTR, "CDATA", semVerMax);
+                        }
+
+                        serializer.startElement(PKG_NS, DEPENDENCY_ELEMENT.getLocalPart(), DEPENDENCY_ELEMENT.getLocalPart(), attrs);
+                        serializer.endElement(PKG_NS, DEPENDENCY_ELEMENT.getLocalPart(), DEPENDENCY_ELEMENT.getLocalPart());
+                    }
+                }
+            }
+        }
+        serializer.endElement(PKG_NS, PACKAGE_ELEMENT, PACKAGE_ELEMENT);
+    }
+
+
+    protected void writePackageMetadataXml(final HttpServletResponse response, final String encoding, final DBBroker broker,
+                                           final Package pkg, final String detail) throws IOException, PackageException, XPathException {
+
+        response.setContentType(MediaType.APPLICATION_XML + "; charset=" + encoding);
+
+        @Nullable SAXSerializer serializer = null;
+
+        try (final Writer writer = new OutputStreamWriter(response.getOutputStream(), encoding)) {
+            serializer = (SAXSerializer) SerializerPool.getInstance().borrowObject(SAXSerializer.class);
+
+            serializer.setOutput(writer, DEFAULT_PROPERTIES);
+
+            serializer.startDocument();
+            writePackageXml(serializer, broker, pkg, detail);
+            serializer.endDocument();
+
+        } catch (final SAXException e) {
+            // should never happen
+            LOG.warn("Error while serializing package metadata: {}", e.getMessage(), e);
         } finally {
             if (serializer != null) {
                 SerializerPool.getInstance().returnObject(serializer);
@@ -248,68 +294,84 @@ public class ExpathPkgMgmtServlet extends AbstractExistHttpServlet {
         root.addObject(new JSONSimpleProperty(SPEC_ATTR, "1.0.0"));
 
         for (final Packages pkgs : repo.getParentRepo().listPackages()) {
-            final Package pkg = pkgs.latest();
             final JSONObject jsonPackage = new JSONObject(PACKAGES_PROPERTY);
             jsonPackage.setSerializationType(JSONNode.SerializationType.AS_ARRAY);
-            jsonPackage.addObject(new JSONSimpleProperty(NAME_ATTR, pkgs.name()));
-            jsonPackage.addObject(new JSONSimpleProperty(ABBREV_ATTR, pkg.getAbbrev()));
-            jsonPackage.addObject(new JSONSimpleProperty(VERSION_ATTR, pkg.getVersion()));
-            jsonPackage.addObject(new JSONSimpleProperty(SPEC_ATTR, PKG_SPEC_VERSION));
+            addPackageJson(jsonPackage, broker, pkgs.latest(), detail);
+            root.addObject(jsonPackage);
+        }
 
+        try (final Writer writer = new OutputStreamWriter(response.getOutputStream(), encoding)) {
+            root.serialize(writer, true);
+        }
+    }
 
-            if (DETAIL_MEDIUM.equals(detail) || DETAIL_FULL.equals(detail)) {
-                final DocumentImpl descriptor = getPackageDescriptor(broker, getPackageDir(pkg));
-                if (descriptor != null) {
+    private void addPackageJson(final JSONObject jsonPackage, final DBBroker broker, final Package pkg,
+                                final String detail) throws PackageException, XPathException {
+        jsonPackage.addObject(new JSONSimpleProperty(NAME_ATTR, pkg.getName()));
+        jsonPackage.addObject(new JSONSimpleProperty(ABBREV_ATTR, pkg.getAbbrev()));
+        jsonPackage.addObject(new JSONSimpleProperty(VERSION_ATTR, pkg.getVersion()));
+        jsonPackage.addObject(new JSONSimpleProperty(SPEC_ATTR, PKG_SPEC_VERSION));
 
-                    final Optional<ElementImpl> title = findElement(descriptor, TITLE_ELEMENT);
-                    if (title.isPresent()) {
-                        jsonPackage.addObject(new JSONSimpleProperty(TITLE_ELEMENT.getLocalPart(), title.get().getStringValue()));
-                    }
+        if (DETAIL_MEDIUM.equals(detail) || DETAIL_FULL.equals(detail)) {
+            final DocumentImpl descriptor = getPackageDescriptor(broker, getPackageDir(pkg));
+            if (descriptor != null) {
 
-                    if (DETAIL_FULL.equals(detail)) {
-                        final InMemoryNodeSet deps = findElements(descriptor, DEPENDENCY_ELEMENT);
-                        for (final SequenceIterator i = deps.iterate(); i.hasNext(); ) {
-                            final Element dependency = (Element) i.nextItem();
-                            final JSONObject jsonDependency = new JSONObject(DEPENDENCY_ELEMENT.getLocalPart());
-                            jsonDependency.setSerializationType(JSONNode.SerializationType.AS_ARRAY);
+                final Optional<ElementImpl> title = findElement(descriptor, TITLE_ELEMENT);
+                if (title.isPresent()) {
+                    jsonPackage.addObject(new JSONSimpleProperty(TITLE_ELEMENT.getLocalPart(), title.get().getStringValue()));
+                }
 
-                            @Nullable final String pkgName = nullIfEmpty(dependency.getAttribute(PACKAGE_ATTR));
-                            if (pkgName != null) {
-                                jsonDependency.addObject(new JSONSimpleProperty(PACKAGE_ATTR, pkgName));
-                            }
-                            @Nullable final String processor = nullIfEmpty(dependency.getAttribute(PROCESSOR_ATTR));
-                            if (processor != null) {
-                                jsonDependency.addObject(new JSONSimpleProperty(PROCESSOR_ATTR, processor));
-                            }
-                            @Nullable final String versionStr = nullIfEmpty(dependency.getAttribute(VERSION_ATTR));
-                            if (versionStr != null) {
-                                jsonDependency.addObject(new JSONSimpleProperty(VERSION_ATTR, versionStr));
-                            }
-                            @Nullable final String versions = nullIfEmpty(dependency.getAttribute(VERSIONS_ATTR));
-                            if (versions != null) {
-                                jsonDependency.addObject(new JSONSimpleProperty(VERSIONS_ATTR, versions));
-                            }
-                            @Nullable final String semVer = nullIfEmpty(dependency.getAttribute(SEMVER_ATTR));
-                            if (semVer != null) {
-                                jsonDependency.addObject(new JSONSimpleProperty(SEMVER_ATTR, semVer));
-                            }
-                            @Nullable final String semVerMin = nullIfEmpty(dependency.getAttribute(SEMVER_MIN_ATTR));
-                            if (semVerMin != null) {
-                                jsonDependency.addObject(new JSONSimpleProperty(SEMVER_MIN_ATTR, semVerMin));
-                            }
-                            @Nullable final String semVerMax = nullIfEmpty(dependency.getAttribute(SEMVER_MAX_ATTR));
-                            if (semVerMax != null) {
-                                jsonDependency.addObject(new JSONSimpleProperty(SEMVER_MAX_ATTR, semVerMax));
-                            }
+                if (DETAIL_FULL.equals(detail)) {
+                    final InMemoryNodeSet deps = findElements(descriptor, DEPENDENCY_ELEMENT);
+                    for (final SequenceIterator i = deps.iterate(); i.hasNext(); ) {
+                        final Element dependency = (Element) i.nextItem();
+                        final JSONObject jsonDependency = new JSONObject(DEPENDENCY_ELEMENT.getLocalPart());
+                        jsonDependency.setSerializationType(JSONNode.SerializationType.AS_ARRAY);
 
-                            jsonPackage.addObject(jsonDependency);
+                        @Nullable final String pkgName = nullIfEmpty(dependency.getAttribute(PACKAGE_ATTR));
+                        if (pkgName != null) {
+                            jsonDependency.addObject(new JSONSimpleProperty(PACKAGE_ATTR, pkgName));
                         }
+                        @Nullable final String processor = nullIfEmpty(dependency.getAttribute(PROCESSOR_ATTR));
+                        if (processor != null) {
+                            jsonDependency.addObject(new JSONSimpleProperty(PROCESSOR_ATTR, processor));
+                        }
+                        @Nullable final String versionStr = nullIfEmpty(dependency.getAttribute(VERSION_ATTR));
+                        if (versionStr != null) {
+                            jsonDependency.addObject(new JSONSimpleProperty(VERSION_ATTR, versionStr));
+                        }
+                        @Nullable final String versions = nullIfEmpty(dependency.getAttribute(VERSIONS_ATTR));
+                        if (versions != null) {
+                            jsonDependency.addObject(new JSONSimpleProperty(VERSIONS_ATTR, versions));
+                        }
+                        @Nullable final String semVer = nullIfEmpty(dependency.getAttribute(SEMVER_ATTR));
+                        if (semVer != null) {
+                            jsonDependency.addObject(new JSONSimpleProperty(SEMVER_ATTR, semVer));
+                        }
+                        @Nullable final String semVerMin = nullIfEmpty(dependency.getAttribute(SEMVER_MIN_ATTR));
+                        if (semVerMin != null) {
+                            jsonDependency.addObject(new JSONSimpleProperty(SEMVER_MIN_ATTR, semVerMin));
+                        }
+                        @Nullable final String semVerMax = nullIfEmpty(dependency.getAttribute(SEMVER_MAX_ATTR));
+                        if (semVerMax != null) {
+                            jsonDependency.addObject(new JSONSimpleProperty(SEMVER_MAX_ATTR, semVerMax));
+                        }
+
+                        jsonPackage.addObject(jsonDependency);
                     }
                 }
             }
-
-            root.addObject(jsonPackage);
         }
+    }
+
+
+    protected void writePackageMetadataJson(final HttpServletResponse response, final String encoding, final DBBroker broker,
+                                            final Package pkg, final String detail) throws IOException, PackageException, XPathException {
+
+        response.setContentType(MediaType.APPLICATION_JSON + "; charset=" + encoding);
+
+        final JSONObject root = new JSONObject();
+        addPackageJson(root, broker, pkg, detail);
 
         try (final Writer writer = new OutputStreamWriter(response.getOutputStream(), encoding)) {
             root.serialize(writer, true);
@@ -347,6 +409,18 @@ public class ExpathPkgMgmtServlet extends AbstractExistHttpServlet {
         final InMemoryNodeSet setupNodes = new InMemoryNodeSet();
         root.selectDescendants(false, new NameTest(Type.ELEMENT, qname), setupNodes);
         return setupNodes;
+    }
+
+    protected Optional<Package> getPackageByAbbrev(final String abbrev, final Optional<ExistRepository> repo) throws PackageException {
+        if (repo.isPresent()) {
+            for (final Packages pp : repo.get().getParentRepo().listPackages()) {
+                final Package pkg = pp.latest();
+                if (pkg.getAbbrev().equals(abbrev)) {
+                    return Optional.ofNullable(pkg);
+                }
+            }
+        }
+        return Optional.empty();
     }
 
 }
