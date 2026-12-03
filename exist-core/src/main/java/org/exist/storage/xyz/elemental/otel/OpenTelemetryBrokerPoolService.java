@@ -20,9 +20,13 @@ import org.exist.repo.ExistRepository;
 import org.exist.storage.BrokerPool;
 import org.exist.storage.BrokerPoolService;
 import io.opentelemetry.api.common.Attributes;
+import io.opentelemetry.exporter.otlp.logs.OtlpGrpcLogRecordExporter;
 import io.opentelemetry.exporter.otlp.metrics.OtlpGrpcMetricExporter;
 import io.opentelemetry.instrumentation.runtimetelemetry.RuntimeTelemetry;
 import io.opentelemetry.sdk.OpenTelemetrySdk;
+import io.opentelemetry.sdk.logs.SdkLoggerProvider;
+import io.opentelemetry.sdk.logs.SdkLoggerProviderBuilder;
+import io.opentelemetry.sdk.logs.export.BatchLogRecordProcessor;
 import io.opentelemetry.sdk.metrics.SdkMeterProvider;
 import io.opentelemetry.sdk.metrics.export.PeriodicMetricReader;
 import io.opentelemetry.sdk.resources.Resource;
@@ -71,6 +75,7 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
     private ObservableLongGauge expathPackagesGauge = null;
 
     private List<PeriodicMetricReader> periodicMetricReaderList = new ArrayList<>();
+    private List<BatchLogRecordProcessor> logRecordProcessorList = new ArrayList<>();
 
     @Override
     public void configure(final Configuration configuration) throws BrokerPoolServiceException {
@@ -94,6 +99,12 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                     .setInterval(exporter.interval())
                     .build();
             this.periodicMetricReaderList.add(periodicMetricReader);
+            final BatchLogRecordProcessor logRecordProcessor = BatchLogRecordProcessor.builder(
+                    OtlpGrpcLogRecordExporter.builder()
+                            .setEndpoint(String.valueOf(exporter.collecctorUri()))
+                            .build())
+                    .build();
+            this.logRecordProcessorList.add(logRecordProcessor);
         }
 
     }
@@ -144,14 +155,23 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
 
         final SdkMeterProvider meterProvider = meterProviderBuilder.build();
 
+        final SdkLoggerProviderBuilder loggerProviderBuilder = SdkLoggerProvider.builder().setResource(resource);
+
+        for (BatchLogRecordProcessor logRecordProcessor : logRecordProcessorList) {
+            loggerProviderBuilder.addLogRecordProcessor(logRecordProcessor);
+        }
+
+        final SdkLoggerProvider loggerProvider = loggerProviderBuilder.build();
+
         this.openTelemetrySdk = OpenTelemetrySdk.builder()
                 .setMeterProvider(meterProvider)
+                .setLoggerProvider(loggerProvider)
                 .buildAndRegisterGlobal();
 
         // register the JVM instruments
         this.runtimeTelemetry = RuntimeTelemetry.create(this.openTelemetrySdk);
 
-        // OpenTelemetryAppender.install(openTelemetrySdk);
+        OpenTelemetryAppender.install(this.openTelemetrySdk);
 
         // Send some metrics and they will hold all of the resources attributes
 

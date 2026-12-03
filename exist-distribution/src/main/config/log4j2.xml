@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<Configuration xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<Configuration xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" packages="io.opentelemetry.instrumentation.log4j.appender.v2_17">
     <Properties>
         <Property name="logs">${log4j:configParentLocation}/../logs</Property>
         <Property name="rollover.max.size">10MB</Property>
@@ -137,6 +137,8 @@
             <PatternLayout pattern="${elemental.file.pattern}"/>
         </RollingRandomAccessFile>
         
+        <OpenTelemetry name="elemental.otel" captureMapMessageAttributes="true" captureExperimentalAttributes="true"/>
+
     </Appenders>
     
     <Loggers>
@@ -239,6 +241,7 @@
         
         <Root level="info">
             <AppenderRef ref="elemental.core"></AppenderRef>
+            <AppenderRef ref="elemental.otel"/>
         </Root>
         
     </Loggers>
