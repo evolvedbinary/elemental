@@ -67,6 +67,7 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
 
     @Nullable
     private ObservableLongGauge expathPackagesGauge = null;
+    private final List<ObservableLongGauge> brokerPoolGauges = new ArrayList<>();
 
     private List<PeriodicMetricReader> periodicMetricReaderList = new ArrayList<>();
     private List<BatchLogRecordProcessor> logRecordProcessorList = new ArrayList<>();
@@ -176,11 +177,32 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                 .setDescription("Installed EXPath packages")
                 .buildWithCallback(measurement -> recordInstalledPackages(brokerPool, measurement));
 
-        ObservableLongGauge activeBrokersGauge = meter.gaugeBuilder("elemental.broker.active")
+        brokerPoolGauges.add(meter.gaugeBuilder("elemental.broker.active")
                 .ofLongs()
                 .setDescription("Active brokers")
-                .buildWithCallback(measurement ->
-                        measurement.record(brokerPool.countActiveBrokers()));
+                .buildWithCallback(measurement -> measurement.record(brokerPool.countActiveBrokers())));
+
+        brokerPoolGauges.add(meter.gaugeBuilder("elemental.broker.available")
+                .ofLongs()
+                .setDescription("Brokers available to serve requests")
+                .buildWithCallback(measurement -> measurement.record(brokerPool.available())));
+
+        brokerPoolGauges.add(meter.gaugeBuilder("elemental.broker.total")
+                .ofLongs()
+                .setDescription("Total brokers in the pool")
+                .buildWithCallback(measurement -> measurement.record(brokerPool.total())));
+
+        brokerPoolGauges.add(meter.gaugeBuilder("elemental.broker.max")
+                .ofLongs()
+                .setDescription("Maximum number of brokers allowed in the pool")
+                .buildWithCallback(measurement -> measurement.record(brokerPool.getMax())));
+
+        final long startupTimeMillis = brokerPool.getStartupTime().getTimeInMillis();
+        brokerPoolGauges.add(meter.gaugeBuilder("elemental.database.uptime")
+                .ofLongs()
+                .setUnit("ms")
+                .setDescription("Time since the database instance started")
+                .buildWithCallback(measurement -> measurement.record(System.currentTimeMillis() - startupTimeMillis)));
     }
 
     private static void recordInstalledPackages(final BrokerPool brokerPool,
@@ -210,6 +232,10 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
 
     @Override
     public void shutdown() {
+        for (final ObservableLongGauge gauge : brokerPoolGauges) {
+            gauge.close();
+        }
+        brokerPoolGauges.clear();
         if (expathPackagesGauge != null) {
             expathPackagesGauge.close();
             expathPackagesGauge = null;
