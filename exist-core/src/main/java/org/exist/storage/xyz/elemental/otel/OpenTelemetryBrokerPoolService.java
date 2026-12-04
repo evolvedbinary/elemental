@@ -175,6 +175,12 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                 .ofLongs()
                 .setDescription("Installed EXPath packages")
                 .buildWithCallback(measurement -> recordInstalledPackages(brokerPool, measurement));
+
+        ObservableLongGauge activeBrokersGauge = meter.gaugeBuilder("elemental.broker.active")
+                .ofLongs()
+                .setDescription("Active brokers")
+                .buildWithCallback(measurement ->
+                        measurement.record(brokerPool.countActiveBrokers()));
     }
 
     private static void recordInstalledPackages(final BrokerPool brokerPool,
