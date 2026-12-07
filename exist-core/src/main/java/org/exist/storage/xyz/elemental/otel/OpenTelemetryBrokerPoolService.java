@@ -269,6 +269,12 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                 .setUnit("By")
                 .setDescription("Maximum memory the cache manager may use for page caches")
                 .buildWithCallback(measurement -> measurement.record(brokerPool.getCacheManager().getTotalMem())));
+
+        brokerPoolGauges.add(meter.gaugeBuilder("elemental.database.memory.collection_cache")
+                .ofLongs()
+                .setUnit("By")
+                .setDescription("Maximum memory the collection cache may use")
+                .buildWithCallback(measurement -> measurement.record(brokerPool.getCollectionsCache().getMaxCacheSize())));
     }
 
     @Override
