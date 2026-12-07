@@ -4,6 +4,7 @@ package org.exist.storage.xyz.elemental.otel;
 
 import io.opentelemetry.api.common.AttributeKey;
 import io.opentelemetry.api.metrics.Meter;
+import io.opentelemetry.api.metrics.ObservableLongCounter;
 import io.opentelemetry.api.metrics.ObservableLongGauge;
 import io.opentelemetry.api.metrics.ObservableLongMeasurement;
 import io.opentelemetry.instrumentation.log4j.appender.v2_17.OpenTelemetryAppender;
@@ -29,7 +30,6 @@ import org.exist.storage.BrokerPoolServiceException;
 import org.exist.util.Configuration;
 import org.exist.util.Configuration.TelemetryExporter;
 import org.exist.util.Configuration.TelemetryData;
-import org.exist.SystemProperties;
 import org.expath.pkg.repo.Package;
 import org.expath.pkg.repo.Packages;
 
@@ -68,6 +68,7 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
     @Nullable
     private ObservableLongGauge expathPackagesGauge = null;
     private final List<ObservableLongGauge> brokerPoolGauges = new ArrayList<>();
+    private final List<ObservableLongCounter> brokerPoolCounters = new ArrayList<>();
 
     private List<PeriodicMetricReader> periodicMetricReaderList = new ArrayList<>();
     private List<BatchLogRecordProcessor> logRecordProcessorList = new ArrayList<>();
@@ -119,28 +120,8 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
 
         // TODO(YB) development.enviremnt dev prod //todo read the docs
 
-        // Load Resources
-        // vendor=Evolved Binary Ltd
-        // vendor-url=https://www.elemental.xyz
-        // product-name=Elemental
-        // product-version=${project.version}
-        // product-build=${project.build.outputTimestamp}
-        // git-branch=${build-version}
-        // git-commit=${build-commit}
-        // git-commit-timestamp=${build-tstamp}
-        // exist-db-expath-pkg-compatible-version=${exist-db.expath.pkg.compatible.version}
-        // TODO(YB) The resources should be built in a new function/class
-        Attributes attributes = Attributes.builder()
-                .put(stringKey("service.name"), telemetryData.serviceName())
-                .put(stringKey("host.name"), telemetryData.hostName())
-                .put(stringKey("service.version"), Version.getVersion())
-                .put(stringKey("java.version"), System.getProperty("java.specification.version"))
-                .put(stringKey("elemental.git.commit"), Version.getGitCommit())
-                .put(stringKey("elemental.vendor"), SystemProperties.getInstance().getSystemProperty("vendor"))
-                .put(stringKey("elemental.vendor.url"), SystemProperties.getInstance().getSystemProperty("vendor-url"))
-                .build();
         final Resource resource = Resource.getDefault().merge(
-                Resource.create(attributes));
+                Resource.create(buildGeneralMetricsAttributes()));
 
         final SdkMeterProviderBuilder meterProviderBuilder = SdkMeterProvider.builder().setResource(resource);
 
@@ -165,13 +146,13 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
 
         // register the JVM instruments
         this.runtimeTelemetry = RuntimeTelemetry.create(this.openTelemetrySdk);
-
+        // Register the log4j Appender
         OpenTelemetryAppender.install(this.openTelemetrySdk);
-
-        // Send some metrics and they will hold all of the resources attributes
 
         Meter meter = openTelemetrySdk.getMeter("xyz.elemental.otel");
 
+        // end of prepare stage, all of these are us sending data
+        // TODO(YB): refactor these bits
         this.expathPackagesGauge = meter.gaugeBuilder("elemental.expath.packages")
                 .ofLongs()
                 .setDescription("Installed EXPath packages")
@@ -230,12 +211,48 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
         }
     }
 
+    /**
+     * Build the general attributes, these will get attached to every metric,log,trace we send
+     *
+     * @return Attributes to be attached
+     */
+    private Attributes buildGeneralMetricsAttributes() {
+        return Attributes.builder()
+                .put(stringKey("service.name"), telemetryData.serviceName())
+                .put(stringKey("host.name"), telemetryData.hostName())
+                .put(stringKey("service.version"), Version.getVersion())
+                .put(stringKey("java.version"), System.getProperty("java.specification.version"))
+                .put(stringKey("elemental.git.commit"), Version.getGitCommit())
+                // TODO(YB): Adam asked us to keep these attributes out of the list, but we still need to confirm if we need to send them elsewhere
+//                .put(stringKey("elemental.vendor"), SystemProperties.getInstance().getSystemProperty("vendor"))
+//                .put(stringKey("elemental.vendor.url"), SystemProperties.getInstance().getSystemProperty("vendor-url"))
+                .build();
+    };
+
+    private void buildAndRegisterMetrics() {
+        // TODO(YB): here's the full list of metrics we are planning on sending
+        // 1. Expath packages
+        // 2. Inherited from org.exist.management.impl.JMXAgent.initDBInstance
+        //       a. Database
+        //       b. LockTable
+        //       c. SanityReport
+        //       d. DiskUsage
+        //       e. ProcessReport
+        //       f. BinaryValues
+        //       j. CollectionCache
+        // 3. There's other metrics
+    };
+
     @Override
     public void shutdown() {
         for (final ObservableLongGauge gauge : brokerPoolGauges) {
             gauge.close();
         }
         brokerPoolGauges.clear();
+        for (final ObservableLongCounter counter : brokerPoolCounters) {
+            counter.close();
+        }
+        brokerPoolCounters.clear();
         if (expathPackagesGauge != null) {
             expathPackagesGauge.close();
             expathPackagesGauge = null;
