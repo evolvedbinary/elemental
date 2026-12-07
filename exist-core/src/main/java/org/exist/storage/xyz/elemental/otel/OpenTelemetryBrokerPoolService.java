@@ -149,41 +149,7 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
         // Register the log4j Appender
         OpenTelemetryAppender.install(this.openTelemetrySdk);
 
-        Meter meter = openTelemetrySdk.getMeter("xyz.elemental.otel");
-
-        // end of prepare stage, all of these are us sending data
-        // TODO(YB): refactor these bits
-        this.expathPackagesGauge = meter.gaugeBuilder("elemental.expath.packages")
-                .ofLongs()
-                .setDescription("Installed EXPath packages")
-                .buildWithCallback(measurement -> recordInstalledPackages(brokerPool, measurement));
-
-        brokerPoolGauges.add(meter.gaugeBuilder("elemental.broker.active")
-                .ofLongs()
-                .setDescription("Active brokers")
-                .buildWithCallback(measurement -> measurement.record(brokerPool.countActiveBrokers())));
-
-        brokerPoolGauges.add(meter.gaugeBuilder("elemental.broker.available")
-                .ofLongs()
-                .setDescription("Brokers available to serve requests")
-                .buildWithCallback(measurement -> measurement.record(brokerPool.available())));
-
-        brokerPoolGauges.add(meter.gaugeBuilder("elemental.broker.total")
-                .ofLongs()
-                .setDescription("Total brokers in the pool")
-                .buildWithCallback(measurement -> measurement.record(brokerPool.total())));
-
-        brokerPoolGauges.add(meter.gaugeBuilder("elemental.broker.max")
-                .ofLongs()
-                .setDescription("Maximum number of brokers allowed in the pool")
-                .buildWithCallback(measurement -> measurement.record(brokerPool.getMax())));
-
-        final long startupTimeMillis = brokerPool.getStartupTime().getTimeInMillis();
-        brokerPoolGauges.add(meter.gaugeBuilder("elemental.database.uptime")
-                .ofLongs()
-                .setUnit("ms")
-                .setDescription("Time since the database instance started")
-                .buildWithCallback(measurement -> measurement.record(System.currentTimeMillis() - startupTimeMillis)));
+        buildAndRegisterMetrics(brokerPool, openTelemetrySdk.getMeter("xyz.elemental.otel"));
     }
 
     private static void recordInstalledPackages(final BrokerPool brokerPool,
@@ -227,13 +193,21 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
 //                .put(stringKey("elemental.vendor"), SystemProperties.getInstance().getSystemProperty("vendor"))
 //                .put(stringKey("elemental.vendor.url"), SystemProperties.getInstance().getSystemProperty("vendor-url"))
                 .build();
-    };
+    }
 
-    private void buildAndRegisterMetrics() {
+    /**
+     * Build and register all the Elemental specific metrics.
+     *
+     * @param brokerPool the broker pool the metrics are read from
+     * @param meter the meter used to create the instruments
+     */
+    private void buildAndRegisterMetrics(final BrokerPool brokerPool, final Meter meter) {
         // TODO(YB): here's the full list of metrics we are planning on sending
         // 1. Expath packages
+        registerExpathPackageMetrics(brokerPool, meter);
         // 2. Inherited from org.exist.management.impl.JMXAgent.initDBInstance
         //       a. Database
+        registerDatabaseMetrics(brokerPool, meter);
         //       b. LockTable
         //       c. SanityReport
         //       d. DiskUsage
@@ -241,7 +215,49 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
         //       f. BinaryValues
         //       j. CollectionCache
         // 3. There's other metrics
-    };
+    }
+
+    /**
+     * 1. Installed EXPath packages.
+     */
+    private void registerExpathPackageMetrics(final BrokerPool brokerPool, final Meter meter) {
+        this.expathPackagesGauge = meter.gaugeBuilder("elemental.expath.packages")
+                .ofLongs()
+                .setDescription("Installed EXPath packages")
+                .buildWithCallback(measurement -> recordInstalledPackages(brokerPool, measurement));
+    }
+
+    /**
+     * 2a. Mirrors {@link org.exist.management.impl.Database}: broker pool and uptime.
+     */
+    private void registerDatabaseMetrics(final BrokerPool brokerPool, final Meter meter) {
+        brokerPoolGauges.add(meter.gaugeBuilder("elemental.broker.active")
+                .ofLongs()
+                .setDescription("Active brokers")
+                .buildWithCallback(measurement -> measurement.record(brokerPool.countActiveBrokers())));
+
+        brokerPoolGauges.add(meter.gaugeBuilder("elemental.broker.available")
+                .ofLongs()
+                .setDescription("Brokers available to serve requests")
+                .buildWithCallback(measurement -> measurement.record(brokerPool.available())));
+
+        brokerPoolGauges.add(meter.gaugeBuilder("elemental.broker.total")
+                .ofLongs()
+                .setDescription("Total brokers in the pool")
+                .buildWithCallback(measurement -> measurement.record(brokerPool.total())));
+
+        brokerPoolGauges.add(meter.gaugeBuilder("elemental.broker.max")
+                .ofLongs()
+                .setDescription("Maximum number of brokers allowed in the pool")
+                .buildWithCallback(measurement -> measurement.record(brokerPool.getMax())));
+
+        final long startupTimeMillis = brokerPool.getStartupTime().getTimeInMillis();
+        brokerPoolGauges.add(meter.gaugeBuilder("elemental.database.uptime")
+                .ofLongs()
+                .setUnit("ms")
+                .setDescription("Time since the database instance started")
+                .buildWithCallback(measurement -> measurement.record(System.currentTimeMillis() - startupTimeMillis)));
+    }
 
     @Override
     public void shutdown() {
