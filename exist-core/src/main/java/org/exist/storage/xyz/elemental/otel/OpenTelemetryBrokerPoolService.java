@@ -257,6 +257,12 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                 .setUnit("ms")
                 .setDescription("Time since the database instance started")
                 .buildWithCallback(measurement -> measurement.record(System.currentTimeMillis() - startupTimeMillis)));
+
+        brokerPoolGauges.add(meter.gaugeBuilder("elemental.database.memory.reserved")
+                .ofLongs()
+                .setUnit("By")
+                .setDescription("Memory reserved by the database, excluding the cache manager's current size")
+                .buildWithCallback(measurement -> measurement.record(brokerPool.getReservedMem())));
     }
 
     @Override
