@@ -64,6 +64,7 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
     private static final AttributeKey<String> PACKAGE_NAME = stringKey("elemental.expath.package.name");
     private static final AttributeKey<String> PACKAGE_ABBREV = stringKey("elemental.expath.package.abbrev");
     private static final AttributeKey<String> PACKAGE_VERSION = stringKey("elemental.expath.package.version");
+    private static final AttributeKey<String> DATABASE_STATE = stringKey("elemental.database.state");
 
     @Nullable
     private ObservableLongGauge expathPackagesGauge = null;
@@ -275,6 +276,12 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                 .setUnit("By")
                 .setDescription("Maximum memory the collection cache may use")
                 .buildWithCallback(measurement -> measurement.record(brokerPool.getCollectionsCache().getMaxCacheSize())));
+
+        brokerPoolGauges.add(meter.gaugeBuilder("elemental.database.status")
+                .ofLongs()
+                .setDescription("Current state of the database instance, reported as 1 with the state as an attribute")
+                .buildWithCallback(measurement -> measurement.record(1,
+                        Attributes.of(DATABASE_STATE, brokerPool.getStatus()))));
     }
 
     @Override
