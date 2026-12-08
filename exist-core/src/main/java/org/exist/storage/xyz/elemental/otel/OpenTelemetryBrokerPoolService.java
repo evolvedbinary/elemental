@@ -12,6 +12,7 @@ import io.opentelemetry.sdk.metrics.SdkMeterProviderBuilder;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.exist.Version;
+import org.exist.management.impl.DiskUsage;
 import org.exist.repo.ExistRepository;
 import org.exist.storage.BrokerPool;
 import org.exist.storage.BrokerPoolService;
@@ -41,271 +42,409 @@ import java.util.Optional;
 import static io.opentelemetry.api.common.AttributeKey.stringKey;
 
 public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
-    private static final Logger LOG = LogManager.getLogger(Configuration.class); // Logger
+        private static final Logger LOG = LogManager.getLogger(Configuration.class); // Logger
 
-    // org.exist.util.Configuration properties
-    public final static String SERVICE_NAME = "service-name";
-    public final static String HOST_NAME = "host-name";
-    public final static String TELEMETRY_ELEMENT_NAME = "telemetry";
-    public final static String TELEMETRY_EXPORTERS_ELEMENT_NAME = "telemetry.exporters";
-    public final static String EXPORTERS_ELEMENT_NAME = "exporters";
-    public final static String EXPORT_ELEMENT_NAME = "export";
-    public final static String PROTOCOL = "protocol";
-    public final static String ENABLED = "enabled";
-    public final static String INTERVAL = "interval";
-    public final static String COLLECTOR_URI = "collector-uri";
+        // org.exist.util.Configuration properties
+        public final static String SERVICE_NAME = "service-name";
+        public final static String HOST_NAME = "host-name";
+        public final static String TELEMETRY_ELEMENT_NAME = "telemetry";
+        public final static String TELEMETRY_EXPORTERS_ELEMENT_NAME = "telemetry.exporters";
+        public final static String EXPORTERS_ELEMENT_NAME = "exporters";
+        public final static String EXPORT_ELEMENT_NAME = "export";
+        public final static String PROTOCOL = "protocol";
+        public final static String ENABLED = "enabled";
+        public final static String INTERVAL = "interval";
+        public final static String COLLECTOR_URI = "collector-uri";
 
-    @Nullable
-    private OpenTelemetrySdk openTelemetrySdk = null;
-    @Nullable
-    private RuntimeTelemetry runtimeTelemetry = null;
-    private TelemetryData telemetryData;
+        @Nullable
+        private OpenTelemetrySdk openTelemetrySdk = null;
+        @Nullable
+        private RuntimeTelemetry runtimeTelemetry = null;
+        private TelemetryData telemetryData;
 
-    private static final AttributeKey<String> PACKAGE_NAME = stringKey("elemental.expath.package.name");
-    private static final AttributeKey<String> PACKAGE_ABBREV = stringKey("elemental.expath.package.abbrev");
-    private static final AttributeKey<String> PACKAGE_VERSION = stringKey("elemental.expath.package.version");
-    private static final AttributeKey<String> DATABASE_STATE = stringKey("elemental.database.state");
+        private static final AttributeKey<String> PACKAGE_NAME = stringKey("elemental.expath.package.name");
+        private static final AttributeKey<String> PACKAGE_ABBREV = stringKey("elemental.expath.package.abbrev");
+        private static final AttributeKey<String> PACKAGE_VERSION = stringKey("elemental.expath.package.version");
+        private static final AttributeKey<String> DATABASE_STATE = stringKey("elemental.database.state");
 
-    @Nullable
-    private ObservableLongGauge expathPackagesGauge = null;
-    private final List<ObservableLongGauge> brokerPoolGauges = new ArrayList<>();
+        @Nullable
+        private ObservableLongGauge expathPackagesGauge = null;
+        private final List<ObservableLongGauge> brokerPoolGauges = new ArrayList<>();
 
-    private List<PeriodicMetricReader> periodicMetricReaderList = new ArrayList<>();
-    private List<BatchLogRecordProcessor> logRecordProcessorList = new ArrayList<>();
+        private List<PeriodicMetricReader> periodicMetricReaderList = new ArrayList<>();
+        private List<BatchLogRecordProcessor> logRecordProcessorList = new ArrayList<>();
 
-    @Override
-    public void configure(final Configuration configuration) throws BrokerPoolServiceException {
-        this.telemetryData = (TelemetryData) configuration.getProperty("telemetry");
-        final List<TelemetryExporter> telemetryExporters = (List<TelemetryExporter>) configuration
-                .getProperty("telemetry.exporters");
+        @Override
+        public void configure(final Configuration configuration) throws BrokerPoolServiceException {
+                this.telemetryData = (TelemetryData) configuration.getProperty("telemetry");
+                final List<TelemetryExporter> telemetryExporters = (List<TelemetryExporter>) configuration
+                                .getProperty("telemetry.exporters");
 
-        if (telemetryExporters == null) {
-            return;
-        }
-        // for each config of the list we need to build one
-        for (TelemetryExporter exporter : telemetryExporters) {
-            if (!exporter.enabled()) {
-                continue;
-            }
-            // TODO(YB) choose the right PeriodicMetricReader based on protocol
-            final PeriodicMetricReader periodicMetricReader = PeriodicMetricReader.builder(
-                    OtlpGrpcMetricExporter.builder()
-                            .setEndpoint(String.valueOf(exporter.collecctorUri()))
-                            .build())
-                    .setInterval(exporter.interval())
-                    .build();
-            this.periodicMetricReaderList.add(periodicMetricReader);
-            final BatchLogRecordProcessor logRecordProcessor = BatchLogRecordProcessor.builder(
-                    OtlpGrpcLogRecordExporter.builder()
-                            .setEndpoint(String.valueOf(exporter.collecctorUri()))
-                            .build())
-                    .build();
-            this.logRecordProcessorList.add(logRecordProcessor);
-        }
+                if (telemetryExporters == null) {
+                        return;
+                }
+                // for each config of the list we need to build one
+                for (TelemetryExporter exporter : telemetryExporters) {
+                        if (!exporter.enabled()) {
+                                continue;
+                        }
+                        // TODO(YB) choose the right PeriodicMetricReader based on protocol
+                        final PeriodicMetricReader periodicMetricReader = PeriodicMetricReader.builder(
+                                        OtlpGrpcMetricExporter.builder()
+                                                        .setEndpoint(String.valueOf(exporter.collecctorUri()))
+                                                        .build())
+                                        .setInterval(exporter.interval())
+                                        .build();
+                        this.periodicMetricReaderList.add(periodicMetricReader);
+                        final BatchLogRecordProcessor logRecordProcessor = BatchLogRecordProcessor.builder(
+                                        OtlpGrpcLogRecordExporter.builder()
+                                                        .setEndpoint(String.valueOf(exporter.collecctorUri()))
+                                                        .build())
+                                        .build();
+                        this.logRecordProcessorList.add(logRecordProcessor);
+                }
 
-    }
-
-    @Override
-    public void prepare(final BrokerPool brokerPool) throws BrokerPoolServiceException {
-        // Skip when there's nothing to export
-        if (periodicMetricReaderList.isEmpty()) {
-            return;
         }
 
-        // if there is no service name configured, use the instance id (i.e. brokerPool
-        // id)
-        if (telemetryData.serviceName() == null) {
-            this.telemetryData = new TelemetryData(brokerPool.getId(), telemetryData.hostName());
+        @Override
+        public void prepare(final BrokerPool brokerPool) throws BrokerPoolServiceException {
+                // Skip when there's nothing to export
+                if (periodicMetricReaderList.isEmpty()) {
+                        return;
+                }
+
+                // if there is no service name configured, use the instance id (i.e. brokerPool
+                // id)
+                if (telemetryData.serviceName() == null) {
+                        this.telemetryData = new TelemetryData(brokerPool.getId(), telemetryData.hostName());
+                }
+
+                // TODO(YB) development.enviremnt dev prod //todo read the docs
+
+                final Resource resource = Resource.getDefault().merge(
+                                Resource.create(buildGeneralMetricsAttributes()));
+
+                final SdkMeterProviderBuilder meterProviderBuilder = SdkMeterProvider.builder().setResource(resource);
+
+                for (PeriodicMetricReader periodicMetricReader : periodicMetricReaderList) {
+                        meterProviderBuilder.registerMetricReader(periodicMetricReader);
+                }
+
+                final SdkMeterProvider meterProvider = meterProviderBuilder.build();
+
+                final SdkLoggerProviderBuilder loggerProviderBuilder = SdkLoggerProvider.builder()
+                                .setResource(resource);
+
+                for (BatchLogRecordProcessor logRecordProcessor : logRecordProcessorList) {
+                        loggerProviderBuilder.addLogRecordProcessor(logRecordProcessor);
+                }
+
+                final SdkLoggerProvider loggerProvider = loggerProviderBuilder.build();
+
+                this.openTelemetrySdk = OpenTelemetrySdk.builder()
+                                .setMeterProvider(meterProvider)
+                                .setLoggerProvider(loggerProvider)
+                                .buildAndRegisterGlobal();
+
+                // register the JVM instruments
+                this.runtimeTelemetry = RuntimeTelemetry.create(this.openTelemetrySdk);
+                // Register the log4j Appender
+                OpenTelemetryAppender.install(this.openTelemetrySdk);
+
+                buildAndRegisterMetrics(brokerPool, openTelemetrySdk.getMeter("xyz.elemental.otel"));
         }
 
-        // TODO(YB) development.enviremnt dev prod //todo read the docs
+        private static void recordInstalledPackages(final BrokerPool brokerPool,
+                        final ObservableLongMeasurement measurement) {
+                final Optional<ExistRepository> repo = brokerPool.getExpathRepo();
+                if (repo.isEmpty()) {
+                        return;
+                }
 
-        final Resource resource = Resource.getDefault().merge(
-                Resource.create(buildGeneralMetricsAttributes()));
+                final List<Packages> installed;
+                try {
+                        installed = new ArrayList<>(repo.get().getParentRepo().listPackages());
+                } catch (final RuntimeException e) {
+                        LOG.warn("Unable to list installed EXPath packages for telemetry: {}", e.getMessage());
+                        return;
+                }
 
-        final SdkMeterProviderBuilder meterProviderBuilder = SdkMeterProvider.builder().setResource(resource);
-
-        for (PeriodicMetricReader periodicMetricReader : periodicMetricReaderList) {
-            meterProviderBuilder.registerMetricReader(periodicMetricReader);
+                for (final Packages packages : installed) {
+                        for (final Package pkg : packages.packages()) {
+                                measurement.record(1, Attributes.of(
+                                                PACKAGE_NAME, pkg.getName(),
+                                                PACKAGE_ABBREV, pkg.getAbbrev(),
+                                                PACKAGE_VERSION, pkg.getVersion()));
+                        }
+                }
         }
 
-        final SdkMeterProvider meterProvider = meterProviderBuilder.build();
-
-        final SdkLoggerProviderBuilder loggerProviderBuilder = SdkLoggerProvider.builder().setResource(resource);
-
-        for (BatchLogRecordProcessor logRecordProcessor : logRecordProcessorList) {
-            loggerProviderBuilder.addLogRecordProcessor(logRecordProcessor);
+        /**
+         * Build the general attributes, these will get attached to every
+         * metric,log,trace we send
+         *
+         * @return Attributes to be attached
+         */
+        private Attributes buildGeneralMetricsAttributes() {
+                return Attributes.builder()
+                                .put(stringKey("service.name"), telemetryData.serviceName())
+                                .put(stringKey("host.name"), telemetryData.hostName())
+                                .put(stringKey("service.version"), Version.getVersion())
+                                .put(stringKey("java.version"), System.getProperty("java.specification.version"))
+                                .put(stringKey("elemental.git.commit"), Version.getGitCommit())
+                                // TODO(YB): Adam asked us to keep these attributes out of the list, but we
+                                // still need to confirm if we need to send them elsewhere
+                                // .put(stringKey("elemental.vendor"),
+                                // SystemProperties.getInstance().getSystemProperty("vendor"))
+                                // .put(stringKey("elemental.vendor.url"),
+                                // SystemProperties.getInstance().getSystemProperty("vendor-url"))
+                                .build();
         }
 
-        final SdkLoggerProvider loggerProvider = loggerProviderBuilder.build();
-
-        this.openTelemetrySdk = OpenTelemetrySdk.builder()
-                .setMeterProvider(meterProvider)
-                .setLoggerProvider(loggerProvider)
-                .buildAndRegisterGlobal();
-
-        // register the JVM instruments
-        this.runtimeTelemetry = RuntimeTelemetry.create(this.openTelemetrySdk);
-        // Register the log4j Appender
-        OpenTelemetryAppender.install(this.openTelemetrySdk);
-
-        buildAndRegisterMetrics(brokerPool, openTelemetrySdk.getMeter("xyz.elemental.otel"));
-    }
-
-    private static void recordInstalledPackages(final BrokerPool brokerPool,
-            final ObservableLongMeasurement measurement) {
-        final Optional<ExistRepository> repo = brokerPool.getExpathRepo();
-        if (repo.isEmpty()) {
-            return;
+        /**
+         * Build and register all the Elemental specific metrics.
+         *
+         * @param brokerPool the broker pool the metrics are read from
+         * @param meter      the meter used to create the instruments
+         */
+        private void buildAndRegisterMetrics(final BrokerPool brokerPool, final Meter meter) {
+                // TODO(YB): here's the full list of metrics we are planning on sending
+                // 1. Expath packages
+                registerExpathPackageMetrics(brokerPool, meter);
+                // 2. Inherited from org.exist.management.impl.JMXAgent.initDBInstance
+                // a. Database
+                registerDatabaseMetrics(brokerPool, meter);
+                // b. LockTable (push to later)
+                // c. SanityReport (push to later)
+                // d. DiskUsage
+                registerDiskUsageMetrics(brokerPool, meter);
+                // e. ProcessReport (push to later)
+                // f. BinaryValues (Nothing in here)
+                // j. CollectionCache
+                registerCollectionCacheMetrics(brokerPool, meter);
+                // 3. There's other metrics
+                // a. Transactions
         }
 
-        final List<Packages> installed;
-        try {
-            installed = new ArrayList<>(repo.get().getParentRepo().listPackages());
-        } catch (final RuntimeException e) {
-            LOG.warn("Unable to list installed EXPath packages for telemetry: {}", e.getMessage());
-            return;
+        /**
+         * 1. Installed EXPath packages.
+         */
+        private void registerExpathPackageMetrics(final BrokerPool brokerPool, final Meter meter) {
+                this.expathPackagesGauge = meter.gaugeBuilder("elemental.expath.packages")
+                                .ofLongs()
+                                .setDescription("Installed EXPath packages")
+                                .buildWithCallback(measurement -> recordInstalledPackages(brokerPool, measurement));
         }
 
-        for (final Packages packages : installed) {
-            for (final Package pkg : packages.packages()) {
-                measurement.record(1, Attributes.of(
-                        PACKAGE_NAME, pkg.getName(),
-                        PACKAGE_ABBREV, pkg.getAbbrev(),
-                        PACKAGE_VERSION, pkg.getVersion()));
-            }
+        /**
+         * 2a. Mirrors {@link org.exist.management.impl.Database}: broker pool and
+         * uptime.
+         */
+        private void registerDatabaseMetrics(final BrokerPool brokerPool, final Meter meter) {
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.broker.active")
+                                .ofLongs()
+                                .setDescription("Active brokers")
+                                .buildWithCallback(measurement -> measurement.record(brokerPool.countActiveBrokers())));
+
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.broker.available")
+                                .ofLongs()
+                                .setDescription("Brokers available to serve requests")
+                                .buildWithCallback(measurement -> measurement.record(brokerPool.available())));
+
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.broker.total")
+                                .ofLongs()
+                                .setDescription("Total brokers in the pool")
+                                .buildWithCallback(measurement -> measurement.record(brokerPool.total())));
+
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.broker.max")
+                                .ofLongs()
+                                .setDescription("Maximum number of brokers allowed in the pool")
+                                .buildWithCallback(measurement -> measurement.record(brokerPool.getMax())));
+
+                final long startupTimeMillis = brokerPool.getStartupTime().getTimeInMillis();
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.database.uptime")
+                                .ofLongs()
+                                .setUnit("ms")
+                                .setDescription("Time since the database instance started")
+                                .buildWithCallback(measurement -> measurement
+                                                .record(System.currentTimeMillis() - startupTimeMillis)));
+
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.database.memory.reserved")
+                                .ofLongs()
+                                .setUnit("By")
+                                .setDescription("Memory reserved by the database, excluding the cache manager's current size")
+                                .buildWithCallback(measurement -> measurement.record(brokerPool.getReservedMem())));
+
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.database.memory.cache")
+                                .ofLongs()
+                                .setUnit("By")
+                                .setDescription("Maximum memory the cache manager may use for page caches")
+                                .buildWithCallback(measurement -> measurement
+                                                .record(brokerPool.getCacheManager().getTotalMem())));
+
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.database.memory.collection_cache")
+                                .ofLongs()
+                                .setUnit("By")
+                                .setDescription("Maximum memory the collection cache may use")
+                                .buildWithCallback(
+                                                measurement -> measurement.record(
+                                                                brokerPool.getCollectionsCache().getMaxCacheSize())));
+
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.database.status")
+                                .ofLongs()
+                                .setDescription("Current state of the database instance, reported as 1 with the state as an attribute")
+                                .buildWithCallback(measurement -> measurement.record(1,
+                                                Attributes.of(DATABASE_STATE, brokerPool.getStatus()))));
         }
-    }
 
-    /**
-     * Build the general attributes, these will get attached to every
-     * metric,log,trace we send
-     *
-     * @return Attributes to be attached
-     */
-    private Attributes buildGeneralMetricsAttributes() {
-        return Attributes.builder()
-                .put(stringKey("service.name"), telemetryData.serviceName())
-                .put(stringKey("host.name"), telemetryData.hostName())
-                .put(stringKey("service.version"), Version.getVersion())
-                .put(stringKey("java.version"), System.getProperty("java.specification.version"))
-                .put(stringKey("elemental.git.commit"), Version.getGitCommit())
-                // TODO(YB): Adam asked us to keep these attributes out of the list, but we
-                // still need to confirm if we need to send them elsewhere
-                // .put(stringKey("elemental.vendor"),
-                // SystemProperties.getInstance().getSystemProperty("vendor"))
-                // .put(stringKey("elemental.vendor.url"),
-                // SystemProperties.getInstance().getSystemProperty("vendor-url"))
-                .build();
-    }
+        /**
+         * 2d. Mirrors {@link org.exist.management.impl.DiskUsage}
+         */
+        private void registerDiskUsageMetrics(BrokerPool brokerPool, Meter meter) {
+                final DiskUsage diskUsage = new DiskUsage(brokerPool);
 
-    /**
-     * Build and register all the Elemental specific metrics.
-     *
-     * @param brokerPool the broker pool the metrics are read from
-     * @param meter      the meter used to create the instruments
-     */
-    private void buildAndRegisterMetrics(final BrokerPool brokerPool, final Meter meter) {
-        // TODO(YB): here's the full list of metrics we are planning on sending
-        // 1. Expath packages
-        registerExpathPackageMetrics(brokerPool, meter);
-        // 2. Inherited from org.exist.management.impl.JMXAgent.initDBInstance
-        // a. Database
-        registerDatabaseMetrics(brokerPool, meter);
-        // b. LockTable
-        // c. SanityReport
-        // d. DiskUsage
-        // e. ProcessReport
-        // f. BinaryValues
-        // j. CollectionCache
-        // 3. There's other metrics
-    }
+                // DataDirectoryTotalSpace
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.disk.total")
+                                .ofLongs()
+                                .setUnit("By")
+                                .setDescription("Total space of the file store holding the directory")
+                                .buildWithCallback(measurement -> measurement
+                                                .record(diskUsage.getDataDirectoryTotalSpace())));
 
-    /**
-     * 1. Installed EXPath packages.
-     */
-    private void registerExpathPackageMetrics(final BrokerPool brokerPool, final Meter meter) {
-        this.expathPackagesGauge = meter.gaugeBuilder("elemental.expath.packages")
-                .ofLongs()
-                .setDescription("Installed EXPath packages")
-                .buildWithCallback(measurement -> recordInstalledPackages(brokerPool, measurement));
-    }
+                // DataDirectoryUsableSpace
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.disk.usable")
+                                .ofLongs()
+                                .setUnit("By")
+                                .setDescription("Usable space left")
+                                .buildWithCallback(measurement -> measurement
+                                                .record(diskUsage.getDataDirectoryUsableSpace())));
 
-    /**
-     * 2a. Mirrors {@link org.exist.management.impl.Database}: broker pool and
-     * uptime.
-     */
-    private void registerDatabaseMetrics(final BrokerPool brokerPool, final Meter meter) {
-        brokerPoolGauges.add(meter.gaugeBuilder("elemental.broker.active")
-                .ofLongs()
-                .setDescription("Active brokers")
-                .buildWithCallback(measurement -> measurement.record(brokerPool.countActiveBrokers())));
+                // DataDirectoryUsedSpace
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.disk.used")
+                                .ofLongs()
+                                .setUnit("By")
+                                .setDescription("Space used by the database files")
+                                .buildWithCallback(measurement -> measurement
+                                                .record(diskUsage.getDataDirectoryUsedSpace())));
 
-        brokerPoolGauges.add(meter.gaugeBuilder("elemental.broker.available")
-                .ofLongs()
-                .setDescription("Brokers available to serve requests")
-                .buildWithCallback(measurement -> measurement.record(brokerPool.available())));
+                // JournalDirectoryTotalSpace
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.journal.disk.total")
+                                .ofLongs()
+                                .setUnit("By")
+                                .setDescription("Total space of the file store holding the journal directory")
+                                .buildWithCallback(measurement -> measurement
+                                                .record(diskUsage.getJournalDirectoryTotalSpace())));
 
-        brokerPoolGauges.add(meter.gaugeBuilder("elemental.broker.total")
-                .ofLongs()
-                .setDescription("Total brokers in the pool")
-                .buildWithCallback(measurement -> measurement.record(brokerPool.total())));
+                // JournalDirectoryUsableSpace
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.journal.disk.usable")
+                                .ofLongs()
+                                .setUnit("By")
+                                .setDescription("Usable space left")
+                                .buildWithCallback(measurement -> measurement
+                                                .record(diskUsage.getJournalDirectoryUsableSpace())));
 
-        brokerPoolGauges.add(meter.gaugeBuilder("elemental.broker.max")
-                .ofLongs()
-                .setDescription("Maximum number of brokers allowed in the pool")
-                .buildWithCallback(measurement -> measurement.record(brokerPool.getMax())));
+                // JournalDirectoryUsedSpace
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.journal.disk.used")
+                                .ofLongs()
+                                .setUnit("By")
+                                .setDescription("Space used by the journal files")
+                                .buildWithCallback(measurement -> measurement
+                                                .record(diskUsage.getJournalDirectoryUsedSpace())));
 
-        final long startupTimeMillis = brokerPool.getStartupTime().getTimeInMillis();
-        brokerPoolGauges.add(meter.gaugeBuilder("elemental.database.uptime")
-                .ofLongs()
-                .setUnit("ms")
-                .setDescription("Time since the database instance started")
-                .buildWithCallback(measurement -> measurement.record(System.currentTimeMillis() - startupTimeMillis)));
-
-        brokerPoolGauges.add(meter.gaugeBuilder("elemental.database.memory.reserved")
-                .ofLongs()
-                .setUnit("By")
-                .setDescription("Memory reserved by the database, excluding the cache manager's current size")
-                .buildWithCallback(measurement -> measurement.record(brokerPool.getReservedMem())));
-
-        brokerPoolGauges.add(meter.gaugeBuilder("elemental.database.memory.cache")
-                .ofLongs()
-                .setUnit("By")
-                .setDescription("Maximum memory the cache manager may use for page caches")
-                .buildWithCallback(measurement -> measurement.record(brokerPool.getCacheManager().getTotalMem())));
-
-        brokerPoolGauges.add(meter.gaugeBuilder("elemental.database.memory.collection_cache")
-                .ofLongs()
-                .setUnit("By")
-                .setDescription("Maximum memory the collection cache may use")
-                .buildWithCallback(
-                        measurement -> measurement.record(brokerPool.getCollectionsCache().getMaxCacheSize())));
-
-        brokerPoolGauges.add(meter.gaugeBuilder("elemental.database.status")
-                .ofLongs()
-                .setDescription("Current state of the database instance, reported as 1 with the state as an attribute")
-                .buildWithCallback(measurement -> measurement.record(1,
-                        Attributes.of(DATABASE_STATE, brokerPool.getStatus()))));
-    }
-
-    @Override
-    public void shutdown() {
-        for (final ObservableLongGauge gauge : brokerPoolGauges) {
-            gauge.close();
+                // JournalDirectoryNumberOfFiles
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.journal.files")
+                                .ofLongs()
+                                .setUnit("{file}")
+                                .setDescription("Number of journal files in the journal directory")
+                                .buildWithCallback(measurement -> measurement
+                                                .record(diskUsage.getJournalDirectoryNumberOfFiles())));
         }
-        brokerPoolGauges.clear();
-        if (expathPackagesGauge != null) {
-            expathPackagesGauge.close();
-            expathPackagesGauge = null;
+
+        /**
+         * 2j. Mirrors {@link org.exist.management.impl.CollectionCache}.
+         * MaxCacheSize is already exported as
+         * elemental.database.memory.collection_cache,
+         * and the rates, averages and request/load totals are derived from the values
+         * below,
+         * so only the raw cumulative statistics are sent.
+         */
+        private void registerCollectionCacheMetrics(BrokerPool brokerPool, Meter meter) {
+                // Statistics.hitCount
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.collection_cache.hits")
+                                .ofLongs()
+                                .setUnit("{request}")
+                                .setDescription("Collection cache lookups that returned a cached collection")
+                                .buildWithCallback(measurement -> measurement.record(
+                                                brokerPool.getCollectionsCache().getStatistics().getHitCount())));
+
+                // Statistics.missCount
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.collection_cache.misses")
+                                .ofLongs()
+                                .setUnit("{request}")
+                                .setDescription("Collection cache lookups that did not find a cached collection")
+                                .buildWithCallback(measurement -> measurement.record(
+                                                brokerPool.getCollectionsCache().getStatistics().getMissCount())));
+
+                // Statistics.loadSuccessCount
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.collection_cache.loads.success")
+                                .ofLongs()
+                                .setUnit("{load}")
+                                .setDescription("Collections successfully loaded into the collection cache")
+                                .buildWithCallback(measurement -> measurement.record(
+                                                brokerPool.getCollectionsCache().getStatistics()
+                                                                .getLoadSuccessCount())));
+
+                // Statistics.loadFailureCount
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.collection_cache.loads.failure")
+                                .ofLongs()
+                                .setUnit("{load}")
+                                .setDescription("Collections that failed to load into the collection cache")
+                                .buildWithCallback(measurement -> measurement.record(
+                                                brokerPool.getCollectionsCache().getStatistics()
+                                                                .getLoadFailureCount())));
+
+                // Statistics.totalLoadTime
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.collection_cache.load_time")
+                                .ofLongs()
+                                .setUnit("ns")
+                                .setDescription("Total time spent loading collections into the collection cache")
+                                .buildWithCallback(measurement -> measurement.record(
+                                                brokerPool.getCollectionsCache().getStatistics().getTotalLoadTime())));
+
+                // Statistics.evictionCount
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.collection_cache.evictions")
+                                .ofLongs()
+                                .setUnit("{collection}")
+                                .setDescription("Collections evicted from the collection cache")
+                                .buildWithCallback(measurement -> measurement.record(
+                                                brokerPool.getCollectionsCache().getStatistics().getEvictionCount())));
+
+                // Statistics.evictionWeight
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.collection_cache.evictions.size")
+                                .ofLongs()
+                                .setUnit("By")
+                                .setDescription("Memory freed by evicting collections from the collection cache")
+                                .buildWithCallback(measurement -> measurement.record(
+                                                brokerPool.getCollectionsCache().getStatistics().getEvictionWeight())));
         }
-        if (runtimeTelemetry != null) {
-            runtimeTelemetry.close();
-            runtimeTelemetry = null;
+
+        @Override
+        public void shutdown() {
+                for (final ObservableLongGauge gauge : brokerPoolGauges) {
+                        gauge.close();
+                }
+                brokerPoolGauges.clear();
+                if (expathPackagesGauge != null) {
+                        expathPackagesGauge.close();
+                        expathPackagesGauge = null;
+                }
+                if (runtimeTelemetry != null) {
+                        runtimeTelemetry.close();
+                        runtimeTelemetry = null;
+                }
+                if (openTelemetrySdk != null) {
+                        openTelemetrySdk.close();
+                        openTelemetrySdk = null;
+                }
         }
-        if (openTelemetrySdk != null) {
-            openTelemetrySdk.close();
-            openTelemetrySdk = null;
-        }
-    }
 }
