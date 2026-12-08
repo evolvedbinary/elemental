@@ -224,6 +224,8 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                 registerCollectionCacheMetrics(brokerPool, meter);
                 // 3. There's other metrics
                 // a. Transactions
+                // b. CacheManager (registered by DefaultCacheManager)
+                registerCacheManagerMetrics(brokerPool, meter);
         }
 
         /**
@@ -362,11 +364,6 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
 
         /**
          * 2j. Mirrors {@link org.exist.management.impl.CollectionCache}.
-         * MaxCacheSize is already exported as
-         * elemental.database.memory.collection_cache,
-         * and the rates, averages and request/load totals are derived from the values
-         * below,
-         * so only the raw cumulative statistics are sent.
          */
         private void registerCollectionCacheMetrics(BrokerPool brokerPool, Meter meter) {
                 // Statistics.hitCount
@@ -426,6 +423,37 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                                 .setDescription("Memory freed by evicting collections from the collection cache")
                                 .buildWithCallback(measurement -> measurement.record(
                                                 brokerPool.getCollectionsCache().getStatistics().getEvictionWeight())));
+        }
+
+        /**
+         * 3b. Mirrors {@link org.exist.management.CacheManager}.
+         */
+        private void registerCacheManagerMetrics(BrokerPool brokerPool, Meter meter) {
+                // CurrentSize
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.cache_manager.size")
+                                .ofLongs()
+                                .setUnit("By")
+                                .setDescription("Memory currently used by all page caches")
+                                .buildWithCallback(measurement -> measurement
+                                                .record(brokerPool.getCacheManager().getCurrentSize())));
+
+                // MaxTotal (reported in pages, converted to bytes)
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.cache_manager.max_total")
+                                .ofLongs()
+                                .setUnit("By")
+                                .setDescription("Maximum memory all page caches together may use")
+                                .buildWithCallback(measurement -> measurement
+                                                .record(brokerPool.getCacheManager().getMaxTotal()
+                                                                * brokerPool.getPageSize())));
+
+                // MaxSingle (reported in pages, converted to bytes)
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.cache_manager.max_single")
+                                .ofLongs()
+                                .setUnit("By")
+                                .setDescription("Maximum memory a single page cache may grow to")
+                                .buildWithCallback(measurement -> measurement
+                                                .record(brokerPool.getCacheManager().getMaxSingle()
+                                                                * brokerPool.getPageSize())));
         }
 
         @Override
