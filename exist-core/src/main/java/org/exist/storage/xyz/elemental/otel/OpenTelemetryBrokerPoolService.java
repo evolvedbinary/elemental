@@ -69,7 +69,6 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
     @Nullable
     private ObservableLongGauge expathPackagesGauge = null;
     private final List<ObservableLongGauge> brokerPoolGauges = new ArrayList<>();
-    private final List<ObservableLongCounter> brokerPoolCounters = new ArrayList<>();
 
     private List<PeriodicMetricReader> periodicMetricReaderList = new ArrayList<>();
     private List<BatchLogRecordProcessor> logRecordProcessorList = new ArrayList<>();
@@ -179,7 +178,8 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
     }
 
     /**
-     * Build the general attributes, these will get attached to every metric,log,trace we send
+     * Build the general attributes, these will get attached to every
+     * metric,log,trace we send
      *
      * @return Attributes to be attached
      */
@@ -190,9 +190,12 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                 .put(stringKey("service.version"), Version.getVersion())
                 .put(stringKey("java.version"), System.getProperty("java.specification.version"))
                 .put(stringKey("elemental.git.commit"), Version.getGitCommit())
-                // TODO(YB): Adam asked us to keep these attributes out of the list, but we still need to confirm if we need to send them elsewhere
-//                .put(stringKey("elemental.vendor"), SystemProperties.getInstance().getSystemProperty("vendor"))
-//                .put(stringKey("elemental.vendor.url"), SystemProperties.getInstance().getSystemProperty("vendor-url"))
+                // TODO(YB): Adam asked us to keep these attributes out of the list, but we
+                // still need to confirm if we need to send them elsewhere
+                // .put(stringKey("elemental.vendor"),
+                // SystemProperties.getInstance().getSystemProperty("vendor"))
+                // .put(stringKey("elemental.vendor.url"),
+                // SystemProperties.getInstance().getSystemProperty("vendor-url"))
                 .build();
     }
 
@@ -200,21 +203,21 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
      * Build and register all the Elemental specific metrics.
      *
      * @param brokerPool the broker pool the metrics are read from
-     * @param meter the meter used to create the instruments
+     * @param meter      the meter used to create the instruments
      */
     private void buildAndRegisterMetrics(final BrokerPool brokerPool, final Meter meter) {
         // TODO(YB): here's the full list of metrics we are planning on sending
         // 1. Expath packages
         registerExpathPackageMetrics(brokerPool, meter);
         // 2. Inherited from org.exist.management.impl.JMXAgent.initDBInstance
-        //       a. Database
+        // a. Database
         registerDatabaseMetrics(brokerPool, meter);
-        //       b. LockTable
-        //       c. SanityReport
-        //       d. DiskUsage
-        //       e. ProcessReport
-        //       f. BinaryValues
-        //       j. CollectionCache
+        // b. LockTable
+        // c. SanityReport
+        // d. DiskUsage
+        // e. ProcessReport
+        // f. BinaryValues
+        // j. CollectionCache
         // 3. There's other metrics
     }
 
@@ -229,7 +232,8 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
     }
 
     /**
-     * 2a. Mirrors {@link org.exist.management.impl.Database}: broker pool and uptime.
+     * 2a. Mirrors {@link org.exist.management.impl.Database}: broker pool and
+     * uptime.
      */
     private void registerDatabaseMetrics(final BrokerPool brokerPool, final Meter meter) {
         brokerPoolGauges.add(meter.gaugeBuilder("elemental.broker.active")
@@ -275,7 +279,8 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                 .ofLongs()
                 .setUnit("By")
                 .setDescription("Maximum memory the collection cache may use")
-                .buildWithCallback(measurement -> measurement.record(brokerPool.getCollectionsCache().getMaxCacheSize())));
+                .buildWithCallback(
+                        measurement -> measurement.record(brokerPool.getCollectionsCache().getMaxCacheSize())));
 
         brokerPoolGauges.add(meter.gaugeBuilder("elemental.database.status")
                 .ofLongs()
@@ -290,10 +295,6 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
             gauge.close();
         }
         brokerPoolGauges.clear();
-        for (final ObservableLongCounter counter : brokerPoolCounters) {
-            counter.close();
-        }
-        brokerPoolCounters.clear();
         if (expathPackagesGauge != null) {
             expathPackagesGauge.close();
             expathPackagesGauge = null;
