@@ -46,7 +46,7 @@ public class ExpathPkgMgmtServletTest {
         final String responseBody = readResponse(response.getEntity());
 
         final Source expectedSource = Input.from(
-                "<package-list xmlns=\"http://expath.org/ns/pkg-api\" spec=\"1.0.0\">" +
+                "<package-list xmlns=\"http://ns.elemental.xyz/expath/pkg-api\" spec=\"1.0.0\">" +
                         "<package xmlns=\"http://expath.org/ns/pkg\" name=\"http://www.functx.com\" abbrev=\"functx\" version=\"1.0.1\" spec=\"1.0\"/>" +
                         "</package-list>").build();
         final Source actualSource = Input.from(responseBody).build();
@@ -94,7 +94,7 @@ public class ExpathPkgMgmtServletTest {
         final String responseBody = readResponse(response.getEntity());
 
         final Source expectedSource = Input.from(
-                "<package-list xmlns=\"http://expath.org/ns/pkg-api\" spec=\"1.0.0\">" +
+                "<package-list xmlns=\"http://ns.elemental.xyz/expath/pkg-api\" spec=\"1.0.0\">" +
                         "<package xmlns=\"http://expath.org/ns/pkg\" name=\"http://www.functx.com\" abbrev=\"functx\" version=\"1.0.1\" spec=\"1.0\">" +
                         "<title>FunctX library</title>" +
                         "</package>" +
@@ -122,7 +122,7 @@ public class ExpathPkgMgmtServletTest {
         final String responseBody = readResponse(response.getEntity());
 
         final Source expectedSource = Input.from(
-                "<package-list xmlns=\"http://expath.org/ns/pkg-api\" spec=\"1.0.0\">" +
+                "<package-list xmlns=\"http://ns.elemental.xyz/expath/pkg-api\" spec=\"1.0.0\">" +
                         "<package xmlns=\"http://expath.org/ns/pkg\" name=\"http://www.functx.com\" abbrev=\"functx\" version=\"1.0.1\" spec=\"1.0\">" +
                         "<title>FunctX library</title>" +
                         "</package>" +
@@ -278,5 +278,23 @@ public class ExpathPkgMgmtServletTest {
                 .returnResponse();
         final int resultStatusCode = response.getStatusLine().getStatusCode();
         assertEquals("Server returned response code: " + resultStatusCode, HttpStatus.SC_NOT_ACCEPTABLE, resultStatusCode);
+    }
+
+    @Test
+    public void packageHead() throws IOException {
+        final HttpResponse response = Request.Head(getPackageUri() + "/functx")
+                .execute()
+                .returnResponse();
+        final int resultStatusCode = response.getStatusLine().getStatusCode();
+        assertEquals("Server returned response code: " + resultStatusCode, HttpStatus.SC_OK, resultStatusCode);
+    }
+
+    @Test
+    public void packageHeadNotFound() throws IOException {
+        final HttpResponse response = Request.Head(getPackageUri() + "/does-not-exist")
+                .execute()
+                .returnResponse();
+        final int resultStatusCode = response.getStatusLine().getStatusCode();
+        assertEquals("Server returned response code: " + resultStatusCode, HttpStatus.SC_NOT_FOUND, resultStatusCode);
     }
 }

@@ -12,10 +12,13 @@ import org.exist.dom.memtree.ElementImpl;
 import org.exist.dom.memtree.InMemoryNodeSet;
 import org.exist.dom.memtree.NodeImpl;
 import org.exist.http.servlets.AbstractExistHttpServlet;
+import org.exist.repo.Deployment;
 import org.exist.repo.ExistRepository;
 import org.exist.security.Subject;
 import org.exist.storage.DBBroker;
 import org.exist.storage.txn.Txn;
+import org.exist.util.io.InputStreamUtil;
+import org.exist.util.io.TemporaryFileManager;
 import org.exist.util.serializer.SAXSerializer;
 import org.exist.util.serializer.SerializerPool;
 import org.exist.util.serializer.json.JSONNode;
@@ -26,10 +29,9 @@ import org.exist.xquery.XPathException;
 import org.exist.xquery.util.DocUtils;
 import org.exist.xquery.value.SequenceIterator;
 import org.exist.xquery.value.Type;
-import org.expath.pkg.repo.FileSystemStorage;
-import org.expath.pkg.repo.PackageException;
-import org.expath.pkg.repo.Packages;
+import org.expath.pkg.repo.*;
 import org.expath.pkg.repo.Package;
+import org.expath.pkg.repo.tui.BatchUserInteraction;
 import org.w3c.dom.Element;
 import org.xml.sax.SAXException;
 import org.xml.sax.helpers.AttributesImpl;
@@ -60,7 +62,7 @@ public class ExpathPkgMgmtServlet extends AbstractExistHttpServlet {
     }
 
     // The spec's namespaces and prefix
-    private static final String PKG_API_NS = "http://expath.org/ns/pkg-api";
+    private static final String PKG_API_NS = "http://ns.elemental.xyz/expath/pkg-api";
     private static final String PKG_NS = "http://expath.org/ns/pkg";
 
     private static final String PACKAGE_LIST_ELEMENT = "package-list";
@@ -84,6 +86,8 @@ public class ExpathPkgMgmtServlet extends AbstractExistHttpServlet {
     private static final String SEMVER_ATTR = "semver";
     private static final String SEMVER_MIN_ATTR = "semver-min";
     private static final String SEMVER_MAX_ATTR = "semver-max";
+    private static final String LOCATION_HEADER = "Location";
+    private static final String REPLACED_PACKAGE_HEADER = "X-Replaced-Package";
 
 
     @Override
@@ -115,7 +119,9 @@ public class ExpathPkgMgmtServlet extends AbstractExistHttpServlet {
                 } else {
                     detail = detailParam;
                 }
+//                // read the path of the address
                 final String path = request.getPathInfo();
+                // if there is nothing after part it is the list
                 if (path == null || path.isEmpty() || "/".equals(path)) {
                     if (accept != null && accept.startsWith(MediaType.APPLICATION_XML)) {
                         writePackageListXml(response, getContainerEncoding(), broker, repo.get(), detail);
@@ -421,6 +427,193 @@ public class ExpathPkgMgmtServlet extends AbstractExistHttpServlet {
             }
         }
         return Optional.empty();
+    }
+
+
+    @Override
+    protected void doHead(final HttpServletRequest request, final HttpServletResponse response) throws ServletException, IOException {
+
+        // authenticate the user
+        final Subject user = authenticate(request, response);
+        if (user == null) {
+            // You now get a HTTP Authentication challenge if there is no user
+            return;
+        }
+        // process the request and a connection for this user
+        try (final DBBroker broker = getPool().get(Optional.of(user));
+             final Txn transaction = getPool().getTransactionManager().beginTransaction()) {
+
+            final Optional<ExistRepository> repo = broker.getBrokerPool().getExpathRepo();
+
+            if (repo.isPresent()) {
+                final String path = request.getPathInfo();
+                if (path == null || path.isEmpty() || "/".equals(path)) {
+
+                    response.sendError(HttpServletResponse.SC_METHOD_NOT_ALLOWED, "HEAD is only supported for a package");
+                } else {
+
+                    final String abbrev = path.substring(1);
+                    final Optional<Package> pkg = getPackageByAbbrev(abbrev, repo);
+                    if (!pkg.isPresent()) {
+                        response.sendError(HttpServletResponse.SC_NOT_FOUND, "Package not found: " + abbrev);
+                    } else {
+                        response.setStatus(HttpServletResponse.SC_OK);
+                    }
+                }
+            } else {
+                throw new ServletException("EXPath repository not available");
+            }
+
+            transaction.commit();
+
+        } catch (final EXistException e) {
+            if (response.isCommitted()) {
+                throw new ServletException(e.getMessage(), e);
+            }
+            response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR, e.getMessage());
+        } catch (final Throwable e) {
+            getLog().error(e.getMessage(), e);
+            throw new ServletException("An error occurred: " + e.getMessage(), e);
+        }
+    }
+
+
+    @Override
+    protected void doDelete(final HttpServletRequest request, final HttpServletResponse response) throws ServletException, IOException {
+
+        // authenticate the user
+        final Subject user = authenticate(request, response);
+        if (user == null) {
+            // You now get a HTTP Authentication challenge if there is no user
+            return;
+        }
+
+
+        if (!user.hasDbaRole()) {
+            response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "You need to be a member of the dba group to uninstall a package");
+            return;
+        }
+
+        // process the request and a connection for this user
+        try (final DBBroker broker = getPool().get(Optional.of(user));
+             final Txn transaction = getPool().getTransactionManager().beginTransaction()) {
+
+            final Optional<ExistRepository> repo = broker.getBrokerPool().getExpathRepo();
+
+            if (repo.isPresent()) {
+                final String path = request.getPathInfo();
+                if (path == null || path.isEmpty() || "/".equals(path)) {
+                    response.sendError(HttpServletResponse.SC_METHOD_NOT_ALLOWED, "DELETE is only supported for a package");
+                } else {
+                    final String abbrev = path.substring(1);
+                    final Optional<Package> pkg = getPackageByAbbrev(abbrev, repo);
+                    if (!pkg.isPresent()) {
+                        response.sendError(HttpServletResponse.SC_NOT_FOUND, "Package not found: " + abbrev);
+                    } else {
+                        final String pkgName = pkg.get().getName();
+
+                        final Deployment deployment = new Deployment();
+                        deployment.undeploy(broker, transaction, pkgName, repo);
+
+                        repo.get().getParentRepo().removePackage(pkgName, false, new BatchUserInteraction());
+                        repo.get().reportAction(ExistRepository.Action.UNINSTALL, pkgName);
+                        broker.getBrokerPool().getXQueryPool().clear();
+
+                        response.setStatus(HttpServletResponse.SC_NO_CONTENT);
+                    }
+                }
+            } else {
+                throw new ServletException("EXPath repository not available");
+            }
+
+            transaction.commit();
+
+        } catch (final EXistException e) {
+            if (response.isCommitted()) {
+                throw new ServletException(e.getMessage(), e);
+            }
+            response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR, e.getMessage());
+        } catch (final Throwable e) {
+            getLog().error(e.getMessage(), e);
+            throw new ServletException("An error occurred: " + e.getMessage(), e);
+        }
+    }
+
+
+    @Override
+    protected void doPost(final HttpServletRequest request, final HttpServletResponse response) throws ServletException, IOException {
+
+        // authenticate the user
+        final Subject user = authenticate(request, response);
+        if (user == null) {
+            // You now get a HTTP Authentication challenge if there is no user
+            return;
+        }
+
+        if (!user.hasDbaRole()) {
+            response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "You need to be a member of the dba group to install a package");
+            return;
+        }
+
+        try (final DBBroker broker = getPool().get(Optional.of(user));
+             final Txn transaction = getPool().getTransactionManager().beginTransaction()) {
+
+            final Optional<ExistRepository> repo = broker.getBrokerPool().getExpathRepo();
+
+            if (repo.isPresent()) {
+                final String path = request.getPathInfo();
+                if (!(path == null || path.isEmpty() || "/".equals(path))) {
+                    response.sendError(HttpServletResponse.SC_METHOD_NOT_ALLOWED, "POST is only supported for the package list");
+                } else {
+                    final TemporaryFileManager temporaryFileManager = TemporaryFileManager.getInstance();
+                    final Path xarFile = temporaryFileManager.getTemporaryFile();
+                    try {
+                        try (final InputStream is = request.getInputStream();
+                             final OutputStream os = Files.newOutputStream(xarFile)) {
+                            InputStreamUtil.copy(is, os);
+                        }
+                        final XarSource xar = new XarFileSource(xarFile);
+                        final Deployment deployment = new Deployment();
+
+                        final Optional<String> pkgName = deployment.getNameFromDescriptor(broker, xar);
+                        if (!pkgName.isPresent()) {
+                            throw new PackageException("Missing descriptor from package");
+                        }
+                        @Nullable final Packages existing = repo.get().getParentRepo().getPackages(pkgName.get());
+                        @Nullable final String existingVersion = existing != null ? existing.latest().getVersion() : null;
+
+
+                        deployment.installAndDeploy(broker, transaction, xar, null);
+
+
+                        final Package installed = repo.get().getParentRepo().getPackages(pkgName.get()).latest();
+                        response.setHeader(LOCATION_HEADER, request.getRequestURL() + "/" + installed.getAbbrev());
+                        if (existing == null) {
+                            response.setStatus(HttpServletResponse.SC_CREATED);
+                        } else {
+                            final boolean replaced = !installed.getVersion().equals(existingVersion);
+                            response.setHeader(REPLACED_PACKAGE_HEADER, Boolean.toString(replaced));
+                            response.setStatus(HttpServletResponse.SC_OK);
+                        }
+                    } finally {
+                        temporaryFileManager.returnTemporaryFile(xarFile);
+                    }
+                }
+            } else {
+                throw new ServletException("EXPath repository not available");
+            }
+
+            transaction.commit();
+
+        } catch (final EXistException e) {
+            if (response.isCommitted()) {
+                throw new ServletException(e.getMessage(), e);
+            }
+            response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR, e.getMessage());
+        } catch (final Throwable e) {
+            getLog().error(e.getMessage(), e);
+            throw new ServletException("An error occurred: " + e.getMessage(), e);
+        }
     }
 
 }
