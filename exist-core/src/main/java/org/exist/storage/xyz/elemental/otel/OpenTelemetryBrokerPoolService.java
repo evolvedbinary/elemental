@@ -219,7 +219,8 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                 // c. SanityReport (push to later)
                 // d. DiskUsage
                 registerDiskUsageMetrics(brokerPool, meter);
-                // e. ProcessReport (push to later)
+                // e. ProcessReport
+                registerProcessReportMetrics(brokerPool, meter);
                 // f. BinaryValues (Nothing in here)
                 // j. CollectionCache
                 registerCollectionCacheMetrics(brokerPool, meter);
@@ -363,6 +364,43 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                                 .setDescription("Number of journal files in the journal directory")
                                 .buildWithCallback(measurement -> measurement
                                                 .record(diskUsage.getJournalDirectoryNumberOfFiles())));
+        }
+
+        /**
+         * 2e. Mirrors {@link org.exist.management.impl.ProcessReport}.
+         */
+        private void registerProcessReportMetrics(BrokerPool brokerPool, Meter meter) {
+                // RunningQueries
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.process.queries.running")
+                                .ofLongs()
+                                .setUnit("{query}")
+                                .setDescription("XQueries currently running")
+                                .buildWithCallback(measurement -> measurement.record(
+                                                brokerPool.getProcessMonitor().getRunningXQueries().length)));
+
+                // RecentQueryHistory
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.process.queries.recent")
+                                .ofLongs()
+                                .setUnit("{query}")
+                                .setDescription("XQueries kept in the recent query history")
+                                .buildWithCallback(measurement -> measurement.record(
+                                                brokerPool.getProcessMonitor().getRecentQueryHistory().length)));
+
+                // RunningJobs
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.process.jobs.running")
+                                .ofLongs()
+                                .setUnit("{job}")
+                                .setDescription("Internal jobs currently running")
+                                .buildWithCallback(measurement -> measurement.record(
+                                                brokerPool.getProcessMonitor().runningJobs().length)));
+
+                // ScheduledJobs
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.process.jobs.scheduled")
+                                .ofLongs()
+                                .setUnit("{job}")
+                                .setDescription("Jobs registered with the scheduler")
+                                .buildWithCallback(measurement -> measurement.record(
+                                                brokerPool.getScheduler().getScheduledJobs().size())));
         }
 
         /**
