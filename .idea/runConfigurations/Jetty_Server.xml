@@ -2,6 +2,9 @@
   <configuration default="false" name="Jetty Server" type="Application" factoryName="Application">
     <option name="ALTERNATIVE_JRE_PATH" value="21" />
     <option name="ALTERNATIVE_JRE_PATH_ENABLED" value="true" />
+    <envs>
+      <env name="JAVA_OPTS" value="-Djetty.port=8081 -Djetty.ssl.port=8444" />
+    </envs>
     <option name="MAIN_CLASS_NAME" value="org.exist.start.Main" />
     <module name="exist-distribution" />
     <option name="PROGRAM_PARAMETERS" value="jetty $MODULE_DIR$/target/elemental-7.7.1-SNAPSHOT-dir/etc/conf.xml" />
