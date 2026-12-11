@@ -31,20 +31,7 @@ import org.exist.storage.CacheManager;
  *
  * @param <T> The type that implements {@link Cacheable}
  */
-public interface Cache<T extends Cacheable> {
-
-    enum CacheType {
-        BTREE,
-        DATA
-    }
-
-    /**
-     * Returns the type of this cache. Should be one of the
-     * constants defined in {@link CacheType}.
-     *
-     * @return the type of this cache
-     */
-    CacheType getType();
+public interface Cache<T extends Cacheable> extends CacheInfo {
 
     /**
      * Add the item to the cache. If it is already in the cache,
@@ -105,25 +92,6 @@ public interface Cache<T extends Cacheable> {
 
     boolean flush();
 
-    /**
-     * Get the size of this cache.
-     * 
-     * @return size
-     */
-    int getBuffers();
-
-    /**
-     * Returns the factor by which the cache should grow
-     * if it can be resized. The returned factor f will be
-     * between 0 and 2. A value smaller or equal to 1 means the cache
-     * can't grow, 1.5 means it grows by 50 percent. A cache with
-     * growth factor &lt;= 1.0 can also not be shrinked.
-     * 
-     * A cache is resized by the {@link org.exist.storage.DefaultCacheManager}.
-     * 
-     * @return growth factor
-     */
-    double getGrowthFactor();
 
     /**
      * Resize the cache. This method is called by the
@@ -141,42 +109,4 @@ public interface Cache<T extends Cacheable> {
      * @param manager The cache manager
      */
     void setCacheManager(CacheManager manager);
-
-    /**
-     * Get the number of buffers currently used.
-     * @return number of buffers currently used.
-     */
-    int getUsedBuffers();
-
-    /**
-     * Get the number of times where an object has been successfully
-     * loaded from the cache.
-     *
-     * @return number of times where an object has been successfully
-     * loaded from the cache.
-     */
-    int getHits();
-
-    /**
-     * Get the number of times where an object could not be
-     * found in the cache.
-     * 
-     * @return number of times where an object could not be
-     * found in the cache
-     */
-    int getFails();
-
-    /**
-     * Get the load factor if the cache
-     *
-     * @return The load factor
-     */
-    int getLoad();
-
-    /**
-     * Gets the name of the cache
-     *
-     * @return The name of the cache
-     */
-    String getName();
 }

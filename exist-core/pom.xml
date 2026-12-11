@@ -1175,6 +1175,7 @@
                                 <include>src/test/resources-filtered/org/exist/storage/statistics/conf.xml</include>
                                 <include>src/main/java/org/exist/storage/sync/SyncTask.java</include>
                                 <include>src/test/java/org/exist/storage/util/PauseFunction.java</include>
+                                <include>src/main/java/org/exist/storage/cache/CacheInfo.java</include>
                                 <include>src/main/java/org/exist/test/ExistEmbeddedServer.java</include>
                                 <include>src/main/java/org/exist/test/ExistWebServer.java</include>
                                 <include>src/main/java/org/exist/test/ExistXmldbEmbeddedServer.java</include>
