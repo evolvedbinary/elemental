@@ -3432,6 +3432,46 @@ public class XQueryTest {
     }
 
     /**
+     * See https://github.com/eXist-db/exist/issues/5239
+     */
+    @Test
+    public void xqdocPrefixInElementContent() throws XMLDBException {
+        try (final Collection testCollection = getTestCollection()) {
+            final XPathQueryService service = testCollection.getService(XPathQueryService.class);
+
+            final String query1 =
+                    "xquery version \"3.1\";\n" +
+                            "<foo>(:~</foo>";
+            try (final EXistResourceSet result = (EXistResourceSet) service.query(query1)) {
+                assertEquals(1, result.getSize());
+                try (final Resource resource = result.getResource(0)) {
+                    assertEquals("<foo>(:~</foo>", resource.getContent().toString());
+                }
+            }
+
+            final String query2 =
+                    "xquery version \"3.1\";\n" +
+                            "<xml>(:~....:)</xml>";
+            try (final EXistResourceSet result = (EXistResourceSet) service.query(query2)) {
+                assertEquals(1, result.getSize());
+                try (final Resource resource = result.getResource(0)) {
+                    assertEquals("<xml>(:~....:)</xml>", resource.getContent().toString());
+                }
+            }
+
+            final String query3 =
+                    "xquery version \"3.1\";\n" +
+                            "<xml>(:~....</xml>";
+            try (final EXistResourceSet result = (EXistResourceSet) service.query(query3)) {
+                assertEquals(1, result.getSize());
+                try (final Resource resource = result.getResource(0)) {
+                    assertEquals("<xml>(:~....</xml>", resource.getContent().toString());
+                }
+            }
+        }
+    }
+
+    /**
      * <a href="https://github.com/eXist-db/exist/issues/1121">https://github.com/eXist-db/exist/issues/1121</a>
      */
     @Test

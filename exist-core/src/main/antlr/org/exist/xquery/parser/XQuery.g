@@ -2803,7 +2803,7 @@ options {
 			$setType(Token.SKIP);
 	}
 	|
-	( '(' ':' '~' ) => XQDOC_COMMENT
+	( '(' ':' '~' ) => { !(inAttributeContent || inElementContent || inStringConstructor) }? XQDOC_COMMENT
 	{
 		xqDoc = $getText;
 		for (int i = 0; i < xqDoc.length(); i++) {
