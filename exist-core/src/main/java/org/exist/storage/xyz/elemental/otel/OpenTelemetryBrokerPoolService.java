@@ -457,13 +457,6 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                                 .buildWithCallback(measurement -> measurement.record(
                                                 brokerPool.getCollectionsCache().getStatistics().getEvictionCount())));
 
-                // Statistics.evictionWeight
-                brokerPoolGauges.add(meter.gaugeBuilder("elemental.collection_cache.evictions.size")
-                                .ofLongs()
-                                .setUnit("By")
-                                .setDescription("Memory freed by evicting collections from the collection cache")
-                                .buildWithCallback(measurement -> measurement.record(
-                                                brokerPool.getCollectionsCache().getStatistics().getEvictionWeight())));
         }
 
         /**
@@ -499,6 +492,11 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
 
         private void registerXMLReaderPoolMetrics(final BrokerPool brokerPool, final Meter meter) {
                 final XMLReaderPool parserPool = brokerPool.getXmlReaderPool();
+
+                // <jmx:MaxIdle>20</jmx:MaxIdle>
+                //<jmx:NumIdle>1</jmx:NumIdle>
+                // <jmx:NumActive>0</jmx:NumActive>
+                // <jmx:NumWaiters>0</jmx:NumWaiters>
 
                 brokerPoolGauges.add(meter.gaugeBuilder("elemental.xml_reader_pool.active")
                                 .ofLongs()
