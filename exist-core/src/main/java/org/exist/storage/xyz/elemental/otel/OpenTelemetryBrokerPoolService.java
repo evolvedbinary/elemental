@@ -1,4 +1,24 @@
-// TODO license
+/*
+ * eXist-db Open Source Native XML Database
+ * Copyright (C) 2001 The eXist-db Authors
+ *
+ * info@exist-db.org
+ * http://www.exist-db.org
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301  USA
+ */
 
 package org.exist.storage.xyz.elemental.otel;
 
@@ -28,6 +48,7 @@ import io.opentelemetry.sdk.metrics.SdkMeterProvider;
 import io.opentelemetry.sdk.metrics.export.PeriodicMetricReader;
 import io.opentelemetry.sdk.resources.Resource;
 import org.exist.storage.BrokerPoolServiceException;
+import org.exist.storage.cache.CacheInfo;
 import org.exist.util.Configuration;
 import org.exist.util.Configuration.TelemetryExporter;
 import org.exist.util.Configuration.TelemetryData;
@@ -39,6 +60,7 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.ToIntFunction;
 
 import static io.opentelemetry.api.common.AttributeKey.stringKey;
 
@@ -67,6 +89,8 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
         private static final AttributeKey<String> PACKAGE_ABBREV = stringKey("elemental.expath.package.abbrev");
         private static final AttributeKey<String> PACKAGE_VERSION = stringKey("elemental.expath.package.version");
         private static final AttributeKey<String> DATABASE_STATE = stringKey("elemental.database.state");
+        private static final AttributeKey<String> CACHE_NAME = stringKey("elemental.cache.name");
+        private static final AttributeKey<String> CACHE_TYPE = stringKey("elemental.cache.type");
 
         @Nullable
         private ObservableLongGauge expathPackagesGauge = null;
@@ -230,6 +254,8 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                 registerCacheManagerMetrics(brokerPool, meter);
                 // c. XMLReaderPool
                 registerXMLReaderPoolMetrics(brokerPool, meter);
+                // per file cache
+                registerFileCacheMetrics(brokerPool, meter);
         }
 
         /**
@@ -240,6 +266,53 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                                 .ofLongs()
                                 .setDescription("Installed EXPath packages")
                                 .buildWithCallback(measurement -> recordInstalledPackages(brokerPool, measurement));
+        }
+
+        /**
+         * Per file cache. Mirrors {@link org.exist.management.Cache}.
+         */
+        private void registerFileCacheMetrics(final BrokerPool brokerPool, final Meter meter) {
+                // Size
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.cache_manager.cache.size")
+                                .ofLongs()
+                                .setUnit("{page}")
+                                .setDescription("Pages the page cache can hold")
+                                .buildWithCallback(measurement -> registerSingleFileCacheMetrics(brokerPool, measurement,
+                                                cacheInfo -> cacheInfo.getBuffers())));
+
+                // Used
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.cache_manager.cache.used")
+                                .ofLongs()
+                                .setUnit("{page}")
+                                .setDescription("Pages currently held by the page cache")
+                                .buildWithCallback(measurement -> registerSingleFileCacheMetrics(brokerPool, measurement,
+                                                cacheInfo -> cacheInfo.getUsedBuffers())));
+
+                // Hits
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.cache_manager.cache.hits")
+                                .ofLongs()
+                                .setUnit("{request}")
+                                .setDescription("Page cache lookups that returned a cached page")
+                                .buildWithCallback(measurement -> registerSingleFileCacheMetrics(brokerPool, measurement,
+                                                cacheInfo -> cacheInfo.getHits())));
+
+                // Fails
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.cache_manager.cache.misses")
+                                .ofLongs()
+                                .setUnit("{request}")
+                                .setDescription("Page cache lookups that did not find a cached page")
+                                .buildWithCallback(measurement -> registerSingleFileCacheMetrics(brokerPool, measurement,
+                                                cacheInfo -> cacheInfo.getFails())));
+        }
+
+        private static void registerSingleFileCacheMetrics(final BrokerPool brokerPool,
+                        final ObservableLongMeasurement measurement, final ToIntFunction<CacheInfo> value) {
+                final List<CacheInfo> cachesInfo = new ArrayList<>(brokerPool.getCacheManager().getCachesInfo());
+                for (final CacheInfo cacheInfo : cachesInfo) {
+                        measurement.record(value.applyAsInt(cacheInfo), Attributes.of(
+                                        CACHE_NAME, cacheInfo.getName(),
+                                        CACHE_TYPE, cacheInfo.getType().name()));
+                }
         }
 
         /**
