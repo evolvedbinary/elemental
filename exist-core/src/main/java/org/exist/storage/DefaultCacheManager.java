@@ -27,12 +27,14 @@ import org.apache.logging.log4j.Logger;
 import org.exist.management.Agent;
 import org.exist.management.AgentFactory;
 import org.exist.storage.cache.Cache;
+import org.exist.storage.cache.CacheInfo;
 import org.exist.util.Configuration;
 import org.exist.util.DatabaseConfigurationException;
 
 import java.text.NumberFormat;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 
@@ -358,5 +360,10 @@ public class DefaultCacheManager implements CacheManager, BrokerPoolService
         } catch (final DatabaseConfigurationException e) {
             LOG.warn("Exception while registering JMX Cache MBean.", e);
         }
+    }
+
+    @Override
+    public List<CacheInfo> getCachesInfo() {
+        return Collections.unmodifiableList(caches);
     }
 }

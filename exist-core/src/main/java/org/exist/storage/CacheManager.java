@@ -22,6 +22,9 @@
 package org.exist.storage;
 
 import org.exist.storage.cache.Cache;
+import org.exist.storage.cache.CacheInfo;
+
+import java.util.List;
 
 public interface CacheManager {
 
@@ -85,4 +88,11 @@ public interface CacheManager {
      * @return  Default initial size in bytes.
      */
     int getDefaultInitialSize();
+
+    /**
+     * Get information about the registered caches.
+     *
+     * @return Info about the registered caches.
+     */
+    List<CacheInfo> getCachesInfo();
 }
