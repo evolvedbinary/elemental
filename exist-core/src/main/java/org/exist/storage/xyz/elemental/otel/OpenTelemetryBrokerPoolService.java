@@ -566,11 +566,6 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
         private void registerXMLReaderPoolMetrics(final BrokerPool brokerPool, final Meter meter) {
                 final XMLReaderPool parserPool = brokerPool.getXmlReaderPool();
 
-                // <jmx:MaxIdle>20</jmx:MaxIdle>
-                //<jmx:NumIdle>1</jmx:NumIdle>
-                // <jmx:NumActive>0</jmx:NumActive>
-                // <jmx:NumWaiters>0</jmx:NumWaiters>
-
                 brokerPoolGauges.add(meter.gaugeBuilder("elemental.xml_reader_pool.active")
                                 .ofLongs()
                                 .setDescription("XML readers currently borrowed from the pool")
@@ -590,55 +585,6 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                                 .ofLongs()
                                 .setDescription("Maximum number of idle XML readers")
                                 .buildWithCallback(measurement -> measurement.record(parserPool.getMaxIdle())));
-
-                brokerPoolGauges.add(meter.gaugeBuilder("elemental.xml_reader_pool.max_total")
-                                .ofLongs()
-                                .setDescription("Maximum number of XML readers, -1 when unlimited")
-                                .buildWithCallback(measurement -> measurement.record(parserPool.getMaxTotal())));
-
-                brokerPoolGauges.add(meter.gaugeBuilder("elemental.xml_reader_pool.created")
-                                .ofLongs()
-                                .setDescription("XML readers created")
-                                .buildWithCallback(measurement -> measurement.record(parserPool.getCreatedCount())));
-
-                brokerPoolGauges.add(meter.gaugeBuilder("elemental.xml_reader_pool.borrowed")
-                                .ofLongs()
-                                .setDescription("XML readers borrowed")
-                                .buildWithCallback(measurement -> measurement.record(parserPool.getBorrowedCount())));
-
-                brokerPoolGauges.add(meter.gaugeBuilder("elemental.xml_reader_pool.returned")
-                                .ofLongs()
-                                .setDescription("XML readers returned")
-                                .buildWithCallback(measurement -> measurement.record(parserPool.getReturnedCount())));
-
-                brokerPoolGauges.add(meter.gaugeBuilder("elemental.xml_reader_pool.destroyed")
-                                .ofLongs()
-                                .setDescription("XML readers destroyed")
-                                .buildWithCallback(measurement -> measurement.record(parserPool.getDestroyedCount())));
-
-                brokerPoolGauges.add(meter.gaugeBuilder("elemental.xml_reader_pool.active_time.mean")
-                                .ofLongs()
-                                .setUnit("ms")
-                                .setDescription("Mean time a recently returned XML reader was in use")
-                                .buildWithCallback(measurement -> measurement.record(parserPool.getMeanActiveTimeMillis())));
-
-                brokerPoolGauges.add(meter.gaugeBuilder("elemental.xml_reader_pool.idle_time.mean")
-                                .ofLongs()
-                                .setUnit("ms")
-                                .setDescription("Mean time a recently borrowed XML reader was idle")
-                                .buildWithCallback(measurement -> measurement.record(parserPool.getMeanIdleTimeMillis())));
-
-                brokerPoolGauges.add(meter.gaugeBuilder("elemental.xml_reader_pool.borrow_wait.mean")
-                                .ofLongs()
-                                .setUnit("ms")
-                                .setDescription("Mean time recent borrowers waited for an XML reader")
-                                .buildWithCallback(measurement -> measurement.record(parserPool.getMeanBorrowWaitTimeMillis())));
-
-                brokerPoolGauges.add(meter.gaugeBuilder("elemental.xml_reader_pool.borrow_wait.max")
-                                .ofLongs()
-                                .setUnit("ms")
-                                .setDescription("Maximum time a borrower waited for an XML reader")
-                                .buildWithCallback(measurement -> measurement.record(parserPool.getMaxBorrowWaitTimeMillis())));
         }
 
         @Override
