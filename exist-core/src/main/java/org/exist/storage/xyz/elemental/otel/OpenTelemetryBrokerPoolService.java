@@ -49,6 +49,7 @@ import io.opentelemetry.sdk.metrics.export.PeriodicMetricReader;
 import io.opentelemetry.sdk.resources.Resource;
 import org.exist.storage.BrokerPoolServiceException;
 import org.exist.storage.cache.CacheInfo;
+import org.exist.storage.lock.LockTable;
 import org.exist.util.Configuration;
 import org.exist.util.Configuration.TelemetryExporter;
 import org.exist.util.Configuration.TelemetryData;
@@ -239,7 +240,8 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                 // 2. Inherited from org.exist.management.impl.JMXAgent.initDBInstance
                 // a. Database
                 registerDatabaseMetrics(brokerPool, meter);
-                // b. LockTable (push to later)
+                // b. LockTable
+                registerLockTableMetrics(brokerPool, meter);
                 // c. SanityReport (push to later)
                 // d. DiskUsage
                 registerDiskUsageMetrics(brokerPool, meter);
@@ -561,6 +563,21 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                                 .buildWithCallback(measurement -> measurement
                                                 .record(brokerPool.getCacheManager().getMaxSingle()
                                                                 * brokerPool.getPageSize())));
+        }
+
+        private void registerLockTableMetrics(final BrokerPool brokerPool, final Meter meter) {
+                final LockTable lockTable = brokerPool.getLockManager().getLockTable();
+
+                // same counts as Monex: one per locked resource (lock id), not per thread or per hold
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.lock_table.attempting")
+                                .ofLongs()
+                                .setDescription("Resources with threads waiting to acquire a lock")
+                                .buildWithCallback(measurement -> measurement.record(lockTable.getAttempting().size())));
+
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.lock_table.acquired")
+                                .ofLongs()
+                                .setDescription("Resources with a lock currently held")
+                                .buildWithCallback(measurement -> measurement.record(lockTable.getAcquired().size())));
         }
 
         private void registerXMLReaderPoolMetrics(final BrokerPool brokerPool, final Meter meter) {
