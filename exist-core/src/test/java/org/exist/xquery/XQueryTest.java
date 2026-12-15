@@ -3432,6 +3432,25 @@ public class XQueryTest {
     }
 
     /**
+     * See https://github.com/eXist-db/exist/issues/3775
+     */
+    @Test
+    public void elementConstructorWithUriInName() throws XMLDBException {
+        final String query =
+                "xquery version \"3.1\";\n" +
+                        "element Q{http://www.tei-c.org/ns/1.0}category { }";
+        try (final Collection testCollection = getTestCollection()) {
+            final XPathQueryService service = testCollection.getService(XPathQueryService.class);
+            try (final EXistResourceSet result = (EXistResourceSet) service.query(query)) {
+                assertEquals(1, result.getSize());
+                try (final Resource resource = result.getResource(0)) {
+                    assertEquals("<category xmlns=\"http://www.tei-c.org/ns/1.0\"/>", resource.getContent().toString());
+                }
+            }
+        }
+    }
+
+    /**
      * <a href="https://github.com/eXist-db/exist/issues/1121">https://github.com/eXist-db/exist/issues/1121</a>
      */
     @Test

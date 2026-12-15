@@ -1473,7 +1473,7 @@ primaryExpr throws XPathException
 	    (
 	        "element" | "attribute" | "processing-instruction" | "namespace"
         )
-        qName LCURLY
+        eqName LCURLY
     )
 	=> computedConstructor
 	|
