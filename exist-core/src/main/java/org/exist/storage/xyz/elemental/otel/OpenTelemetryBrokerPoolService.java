@@ -33,6 +33,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.exist.Version;
 import org.exist.management.impl.DiskUsage;
+import org.exist.management.impl.SanityReport;
 import org.exist.repo.ExistRepository;
 import org.exist.storage.BrokerPool;
 import org.exist.storage.BrokerPoolService;
@@ -58,7 +59,13 @@ import org.expath.pkg.repo.Package;
 import org.expath.pkg.repo.Packages;
 
 import javax.annotation.Nullable;
+import javax.management.JMException;
+import javax.management.MBeanServer;
+import javax.management.MalformedObjectNameException;
+import javax.management.ObjectName;
+import java.lang.management.ManagementFactory;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.ToIntFunction;
@@ -92,6 +99,7 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
         private static final AttributeKey<String> DATABASE_STATE = stringKey("elemental.database.state");
         private static final AttributeKey<String> CACHE_NAME = stringKey("elemental.cache.name");
         private static final AttributeKey<String> CACHE_TYPE = stringKey("elemental.cache.type");
+        private static final AttributeKey<String> SANITY_STATE = stringKey("elemental.sanity.state");
 
         @Nullable
         private ObservableLongGauge expathPackagesGauge = null;
@@ -242,7 +250,8 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                 registerDatabaseMetrics(brokerPool, meter);
                 // b. LockTable
                 registerLockTableMetrics(brokerPool, meter);
-                // c. SanityReport (push to later)
+                // c. SanityReport
+                registerSanityReportMetrics(brokerPool, meter);
                 // d. DiskUsage
                 registerDiskUsageMetrics(brokerPool, meter);
                 // e. ProcessReport
@@ -578,6 +587,63 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                                 .ofLongs()
                                 .setDescription("Resources with a lock currently held")
                                 .buildWithCallback(measurement -> measurement.record(lockTable.getAcquired().size())));
+        }
+
+        /**
+         * 2c. Mirrors {@link org.exist.management.impl.SanityReport}.
+         */
+        private void registerSanityReportMetrics(final BrokerPool brokerPool, final Meter meter) {
+                final MBeanServer server = ManagementFactory.getPlatformMBeanServer();
+                final ObjectName name;
+                try {
+                        name = SanityReport.getName(brokerPool.getId());
+                } catch (final MalformedObjectNameException e) {
+                        LOG.warn("Unable to register SanityReport metrics: {}", e.getMessage(), e);
+                        return;
+                }
+
+                // Status
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.sanity.status")
+                                .ofLongs()
+                                .setDescription("Current consistency check state, reported as 1 with the state as an attribute")
+                                .buildWithCallback(measurement -> {
+                                        if (readSanityAttribute(server, name, "Status") instanceof String status) {
+                                                final String state = status.split(" - ", 2)[0];
+                                                measurement.record(1, Attributes.of(SANITY_STATE, state));
+                                        }
+                                }));
+
+                // Errors
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.sanity.errors")
+                                .ofLongs()
+                                .setUnit("{error}")
+                                .setDescription("Errors reported by the last consistency check")
+                                .buildWithCallback(measurement -> {
+                                        if (readSanityAttribute(server, name, "Errors") instanceof Object[] errors) {
+                                                measurement.record(errors.length);
+                                        }
+                                }));
+
+                // LastCheckEnd
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.sanity.last_check")
+                                .ofLongs()
+                                .setUnit("ms")
+                                .setDescription("Time the last consistency check ended, in milliseconds since the epoch")
+                                .buildWithCallback(measurement -> {
+                                        if (readSanityAttribute(server, name, "LastCheckEnd") instanceof Date lastCheckEnd) {
+                                                measurement.record(lastCheckEnd.getTime());
+                                        }
+                                }));
+        }
+
+        private static @Nullable Object readSanityAttribute(final MBeanServer server, final ObjectName name,
+                        final String attribute) {
+                try {
+                        return server.isRegistered(name) ? server.getAttribute(name, attribute) : null;
+                } catch (final JMException e) {
+                        LOG.debug("Unable to read SanityReport attribute {}: {}", attribute, e.getMessage());
+                        return null;
+                }
         }
 
         private void registerXMLReaderPoolMetrics(final BrokerPool brokerPool, final Meter meter) {
