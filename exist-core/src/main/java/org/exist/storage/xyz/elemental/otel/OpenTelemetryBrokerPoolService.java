@@ -104,6 +104,7 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
         @Nullable
         private ObservableLongGauge expathPackagesGauge = null;
         private final List<ObservableLongGauge> brokerPoolGauges = new ArrayList<>();
+        private final List<ObservableLongCounter> brokerPoolCounters = new ArrayList<>();
 
         private List<PeriodicMetricReader> periodicMetricReaderList = new ArrayList<>();
         private List<BatchLogRecordProcessor> logRecordProcessorList = new ArrayList<>();
@@ -259,8 +260,9 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                 // f. BinaryValues (Nothing in here)
                 // j. CollectionCache
                 registerCollectionCacheMetrics(brokerPool, meter);
-                // 3. There's other metrics
+                // 3. other metrics
                 // a. Transactions
+                registerTransactionsMetrics(brokerPool, meter);
                 // b. CacheManager (registered by DefaultCacheManager)
                 registerCacheManagerMetrics(brokerPool, meter);
                 // c. XMLReaderPool
@@ -544,6 +546,24 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
         }
 
         /**
+         * 3a. Transactions, read from {@link org.exist.storage.txn.TransactionManager}.
+         */
+        private void registerTransactionsMetrics(final BrokerPool brokerPool, final Meter meter) {
+                brokerPoolGauges.add(meter.gaugeBuilder("elemental.transactions.active")
+                                .ofLongs()
+                                .setUnit("{transaction}")
+                                .setDescription("Transactions currently active")
+                                .buildWithCallback(measurement -> measurement.record(
+                                                brokerPool.getTransactionManager().getActiveTransactions())));
+
+                brokerPoolCounters.add(meter.counterBuilder("elemental.transactions.aborted")
+                                .setUnit("{transaction}")
+                                .setDescription("Transactions aborted since startup")
+                                .buildWithCallback(measurement -> measurement.record(
+                                                brokerPool.getTransactionManager().getAbortedTransactions())));
+        }
+
+        /**
          * 3b. Mirrors {@link org.exist.management.CacheManager}.
          */
         private void registerCacheManagerMetrics(BrokerPool brokerPool, Meter meter) {
@@ -676,6 +696,10 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                         gauge.close();
                 }
                 brokerPoolGauges.clear();
+                for (final ObservableLongCounter counter : brokerPoolCounters) {
+                        counter.close();
+                }
+                brokerPoolCounters.clear();
                 if (expathPackagesGauge != null) {
                         expathPackagesGauge.close();
                         expathPackagesGauge = null;

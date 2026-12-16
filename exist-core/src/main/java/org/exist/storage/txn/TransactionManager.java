@@ -102,6 +102,11 @@ public class TransactionManager implements BrokerPoolService {
     private final ConcurrentHashMap<Long, TxnCounter> transactions = new ConcurrentHashMap<>();
 
     /**
+     * Number of transactions aborted since startup, including those
+     */
+    private final AtomicLong abortedTransactions = new AtomicLong();
+
+    /**
      * State for when the Transaction Manager has been shutdown.
      */
     private static final int STATE_SHUTDOWN = -2;
@@ -395,6 +400,7 @@ public class TransactionManager implements BrokerPoolService {
         txn.releaseAll();
 
         transactions.remove(txn.getId());
+        abortedTransactions.incrementAndGet();
 
         if (LOG.isDebugEnabled()) {
             LOG.debug("Aborted transaction: {}", txn.getId());
@@ -420,6 +426,8 @@ public class TransactionManager implements BrokerPoolService {
             if (txn.getState() == Txn.State.STARTED) {
                 LOG.warn("Transaction was not committed or aborted, auto aborting!");
                 abort(txn);
+
+                // TODO(YB): Should be count these aborts as well?
             }
 
             // TODO(AR) ultimately we should be doing away with DBBroker#addCurrentTransaction
@@ -601,6 +609,14 @@ public class TransactionManager implements BrokerPoolService {
         } catch (final EXistException e) {
             LOG.error("Unable to process system tasks: {}", e.getMessage(), e);
         }
+    }
+
+    public int getActiveTransactions() {
+        return transactions.size();
+    }
+
+    public long getAbortedTransactions() {
+        return abortedTransactions.get();
     }
 
     /**
