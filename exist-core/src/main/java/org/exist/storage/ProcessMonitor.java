@@ -63,6 +63,7 @@ import java.util.*;
 import java.util.concurrent.DelayQueue;
 import java.util.concurrent.Delayed;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Class to keep track of all running queries in a database instance. The main
@@ -95,6 +96,12 @@ public class ProcessMonitor implements BrokerPoolService {
     private final Set<XQueryWatchDog> runningQueries = new HashSet<>();
     private final DelayQueue<QueryHistory> history = new DelayQueue<>();
     private final Map<Thread, JobInfo> processes = new HashMap<>();
+
+    /**
+     * Number of XQueries started since startup.
+     */
+    private final AtomicLong totalQueries = new AtomicLong();
+
     private long maxShutdownWait;
     private long historyTimespan = QUERY_HISTORY_TIMEOUT;
     private long minTime = MIN_TIME;
@@ -168,6 +175,11 @@ public class ProcessMonitor implements BrokerPoolService {
             watchdog.setRunningThread(Thread.currentThread().getName());
             runningQueries.add(watchdog);
         }
+        totalQueries.incrementAndGet();
+    }
+
+    public long getTotalQueries() {
+        return totalQueries.get();
     }
 
     public void queryCompleted(final XQueryWatchDog watchdog) {
