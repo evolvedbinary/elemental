@@ -1657,7 +1657,7 @@ argumentList throws XPathException
 
 argument throws XPathException
 :
-	(QUESTION! ( NCNAME | INTEGER_LITERAL | LPAREN | STAR )) => lookup
+	(QUESTION! ( ncnameOrKeyword | INTEGER_LITERAL | LPAREN | STAR )) => exprSingle
 	| argumentPlaceholder
 	| exprSingle
 	;
