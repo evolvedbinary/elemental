@@ -3432,6 +3432,32 @@ public class XQueryTest {
     }
 
     /**
+     * See https://github.com/eXist-db/exist/issues/2364
+     */
+    @Test
+    public void mapLookupFilterInsidePredicate() throws XMLDBException {
+        final String query =
+                "xquery version \"3.1\";\n" +
+                        "let $ms := (\n" +
+                        "    map { \"headers\": map { \"name\": \"Content-Disposition\", \"value\": 'filename=\"bob\"' } },\n" +
+                        "    map { \"headers\": (\n" +
+                        "        map { \"name\": \"Content-Disposition\", \"value\": 'filename=\"fred\"' },\n" +
+                        "        map { \"name\": \"Content-Type\", \"value\": 'application/xml' }\n" +
+                        "    ) }\n" +
+                        ")\n" +
+                        "return count($ms[not(empty(?headers[fn:matches(?value, 'filename=\"fred\"')]))])";
+        try (final Collection testCollection = getTestCollection()) {
+            final XPathQueryService service = testCollection.getService(XPathQueryService.class);
+            try (final EXistResourceSet result = (EXistResourceSet) service.query(query)) {
+                assertEquals(1, result.getSize());
+                try (final Resource resource = result.getResource(0)) {
+                    assertEquals("1", resource.getContent().toString());
+                }
+            }
+        }
+    }
+
+    /**
      * <a href="https://github.com/eXist-db/exist/issues/1121">https://github.com/eXist-db/exist/issues/1121</a>
      */
     @Test
