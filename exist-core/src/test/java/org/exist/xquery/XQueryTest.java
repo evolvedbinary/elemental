@@ -3398,6 +3398,75 @@ public class XQueryTest {
         }
     }
 
+    /**
+     * See https://github.com/eXist-db/exist/issues/3780"
+     */
+    @Test(expected = XPathException.class)
+    public void functionReturnTypeElementNameIsChecked() throws XMLDBException, XPathException {
+        final String query = "declare namespace x = 'httpx://x/ns/1.0';\n" +
+                "declare function local:test($test as element(x:element)) as element(x:test) {\n" +
+                "    <x:what/>\n" +
+                "};\n" +
+                "let $element as element(x:element) := <x:element/>\n" +
+                "return local:test($element)";
+        try {
+            try (final EXistResourceSet result = existEmbeddedServer.executeQuery(query)) {
+
+            }
+        } catch (final XMLDBException e) {
+            if (e.getCause() instanceof XPathException xpe) {
+                assertEquals(ErrorCodes.XPTY0004, xpe.getErrorCode());
+                throw xpe;
+            } else {
+                throw e;
+            }
+        }
+    }
+
+    /**
+     * See https://github.com/eXist-db/exist/issues/3780"
+     */
+    @Test(expected = XPathException.class)
+    public void typedArrayMembersAreCheckedInLet() throws XMLDBException, XPathException {
+        final String query = "let $array as array(xs:string+) := array{ 1,2,3 }\n" +
+                "return $array";
+        try {
+            try (final EXistResourceSet result = existEmbeddedServer.executeQuery(query)) {
+
+            }
+        } catch (final XMLDBException e) {
+            if (e.getCause() instanceof XPathException xpe) {
+                assertEquals(ErrorCodes.XPTY0004, xpe.getErrorCode());
+                throw xpe;
+            } else {
+                throw e;
+            }
+        }
+    }
+
+    /**
+     * See https://github.com/eXist-db/exist/issues/3780"
+     */
+    @Test(expected = XPathException.class)
+    public void typedArrayMembersAreCheckedInFunctionReturn() throws XMLDBException, XPathException {
+        final String query = "declare function local:test() as array(xs:string+) {\n" +
+                "    array{ 1,2,3 }\n" +
+                "};\n" +
+                "local:test()";
+        try {
+            try (final EXistResourceSet result = existEmbeddedServer.executeQuery(query)) {
+
+            }
+        } catch (final XMLDBException e) {
+            if (e.getCause() instanceof XPathException xpe) {
+                assertEquals(ErrorCodes.XPTY0004, xpe.getErrorCode());
+                throw xpe;
+            } else {
+                throw e;
+            }
+        }
+    }
+
     @Test(expected=XPathException.class)
     public void pathOperatorContainingNodesAndNonNodes() throws XMLDBException, XPathException {
         final String query = "declare function local:test() { (1,<n/>) };\n" +

@@ -50,6 +50,7 @@ import org.exist.xquery.Cardinality;
 import org.exist.xquery.ErrorCodes;
 import org.exist.xquery.Expression;
 import org.exist.xquery.XPathException;
+import org.exist.xquery.functions.array.ArrayType;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -67,6 +68,7 @@ public class SequenceType {
     private int primaryType = Type.ITEM;
     private Cardinality cardinality = Cardinality.EXACTLY_ONE;
     private QName nodeName = null;
+    private SequenceType memberType = null;
 
     public SequenceType() {
     }
@@ -132,6 +134,41 @@ public class SequenceType {
 
     public void setNodeName(QName qname) {
         this.nodeName = qname;
+    }
+
+    public SequenceType getMemberType() {
+        return memberType;
+    }
+
+    public void setMemberType(final SequenceType memberType) {
+        this.memberType = memberType;
+    }
+
+
+    public boolean checkArrayMembers(final Sequence seq) throws XPathException {
+        if (memberType == null) {
+            return true;
+        }
+        for (final SequenceIterator i = seq.iterate(); i.hasNext(); ) {
+            final Item item = i.nextItem();
+            if (!(item instanceof ArrayType)) {
+                continue;
+            }
+            for (final Sequence member : (ArrayType) item) {
+                if (!memberType.getCardinality().isSuperCardinalityOrEqualOf(member.getCardinality())) {
+                    return false;
+                }
+                for (final SequenceIterator j = member.iterate(); j.hasNext(); ) {
+                    if (!memberType.checkType(j.nextItem())) {
+                        return false;
+                    }
+                }
+                if (!memberType.checkArrayMembers(member)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /**

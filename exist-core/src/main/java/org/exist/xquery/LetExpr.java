@@ -131,6 +131,11 @@ public class LetExpr extends BindingExpression {
                                 ". Expected " + Type.getTypeName(sequenceType.getPrimaryType()) +
                                 ", got " +Type.getTypeName(var.getValue().getItemType()), in);
                         }
+                        if (!var.getValue().isEmpty() && !sequenceType.checkArrayMembers(var.getValue())) {
+                            throw new XPathException(this, ErrorCodes.XPTY0004,
+                                "Invalid type for variable $" + varName +
+                                ". The members of the array do not match the declared member type", in);
+                        }
                     //Here is an attempt to process the nodes correctly
                     } else {
                         //Same as above : we probably may factorize 
