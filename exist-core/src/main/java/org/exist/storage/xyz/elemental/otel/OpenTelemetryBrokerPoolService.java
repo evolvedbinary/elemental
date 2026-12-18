@@ -479,6 +479,13 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                                 .buildWithCallback(measurement -> measurement.record(
                                                 brokerPool.getProcessMonitor().getTotalQueries())));
 
+                // FailedQueries
+                brokerPoolCounters.add(meter.counterBuilder("elemental.process.queries.errors")
+                                .setUnit("{query}")
+                                .setDescription("XQueries that ended with an error since startup")
+                                .buildWithCallback(measurement -> measurement.record(
+                                                brokerPool.getProcessMonitor().getFailedQueries())));
+
                 // RunningJobs
                 brokerPoolGauges.add(meter.gaugeBuilder("elemental.process.jobs.running")
                                 .ofLongs()

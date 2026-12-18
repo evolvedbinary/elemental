@@ -162,6 +162,9 @@ public class SMEvents implements Configurable {
     	    		call.eval(contextSequence, null);
         		}
             } catch(final XPathException e) {
+            	if (pm != null) {
+            		pm.queryFailed();
+            	}
             	LOG.error(e.getMessage(), e);
             } finally {
             	if (pm != null) {

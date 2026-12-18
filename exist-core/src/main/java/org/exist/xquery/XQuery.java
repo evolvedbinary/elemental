@@ -497,6 +497,9 @@ public class XQuery {
                 }
 
                 return result;
+            } catch (final Throwable t) {
+                broker.getBrokerPool().getProcessMonitor().queryFailed();
+                throw t;
             } finally {
                 context.getProfiler().traceQueryEnd(context);
                 // track query stats before context is reset

@@ -102,6 +102,11 @@ public class ProcessMonitor implements BrokerPoolService {
      */
     private final AtomicLong totalQueries = new AtomicLong();
 
+    /**
+     * Number of XQueries that ended with an error since startup.
+     */
+    private final AtomicLong failedQueries = new AtomicLong();
+
     private long maxShutdownWait;
     private long historyTimespan = QUERY_HISTORY_TIMEOUT;
     private long minTime = MIN_TIME;
@@ -180,6 +185,14 @@ public class ProcessMonitor implements BrokerPoolService {
 
     public long getTotalQueries() {
         return totalQueries.get();
+    }
+
+    public void queryFailed() {
+        failedQueries.incrementAndGet();
+    }
+
+    public long getFailedQueries() {
+        return failedQueries.get();
     }
 
     public void queryCompleted(final XQueryWatchDog watchdog) {
