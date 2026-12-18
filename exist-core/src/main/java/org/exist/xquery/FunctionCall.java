@@ -213,7 +213,16 @@ public class FunctionCall extends Function {
             //TODO : should we introduce a deffered type check on VirtualNodeSet 
             // and trigger it when the nodeSet is realized ?
             if(!(result instanceof DeferredFunctionCall) && !(result instanceof VirtualNodeSet) && !result.isEmpty()) {
-                getSignature().getReturnType().checkType(result.getItemType());
+                final SequenceType returnType = getSignature().getReturnType();
+                returnType.checkType(result.getItemType());
+                if (returnType.getNodeName() != null && !returnType.checkType(result)) {
+                    throw new XPathException(this, ErrorCodes.XPTY0004,
+                            "required node name is " + returnType.getNodeName().getStringValue());
+                }
+                if (!returnType.checkArrayMembers(result)) {
+                    throw new XPathException(this, ErrorCodes.XPTY0004,
+                            "The members of the array do not match the declared member type");
+                }
             }
         } catch(final XPathException e) {
             throw new XPathException(this, ErrorCodes.XPTY0004, "Return type of function '" + getSignature().getName() + "'. " + e.getMessage(), Sequence.EMPTY_SEQUENCE, e);
@@ -400,7 +409,7 @@ public class FunctionCall extends Function {
                 expression = new DynamicTypeCheck(context, returnType.getPrimaryType(), expression);
             }
         }
-        
+
         @Override
         protected Sequence execute() throws XPathException {
             final XQueryContext context = call.context;

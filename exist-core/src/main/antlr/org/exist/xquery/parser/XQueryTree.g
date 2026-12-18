@@ -1208,6 +1208,7 @@ throws XPathException
                         { SequenceType paramType = new SequenceType(); }
                         sequenceType [paramType]
                         { paramTypes.add(paramType); }
+                        { type.setMemberType(paramType); }
                     )*
                 )
             )
