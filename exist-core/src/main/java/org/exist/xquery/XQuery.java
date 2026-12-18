@@ -59,6 +59,10 @@ import java.util.Properties;
 import com.evolvedbinary.j8fu.function.BiConsumerE;
 import com.evolvedbinary.j8fu.function.ConsumerE;
 import com.evolvedbinary.j8fu.tuple.Tuple3;
+import io.opentelemetry.api.GlobalOpenTelemetry;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.StatusCode;
+import io.opentelemetry.context.Scope;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.exist.debuggee.Debuggee;
@@ -448,6 +452,12 @@ public class XQuery {
             context.getProfiler().traceQueryStart();
             broker.getBrokerPool().getProcessMonitor().queryStarted(context.getWatchDog());
 
+            final Span span = GlobalOpenTelemetry.getOrNoop().getTracer("xyz.elemental.otel")
+                    .spanBuilder("xquery.execute")
+                    .setAttribute("elemental.xquery.source", src.pathOrShortIdentifier())
+                    .startSpan();
+            final Scope scope = span.makeCurrent();
+
             @Nullable Sequence result = null;
             FunctionCall call = null;
             try {
@@ -499,8 +509,12 @@ public class XQuery {
                 return result;
             } catch (final Throwable t) {
                 broker.getBrokerPool().getProcessMonitor().queryFailed();
+                span.recordException(t);
+                span.setStatus(StatusCode.ERROR);
                 throw t;
             } finally {
+                scope.close();
+                span.end();
                 context.getProfiler().traceQueryEnd(context);
                 // track query stats before context is reset
                 broker.getBrokerPool().getProcessMonitor().queryCompleted(context.getWatchDog());

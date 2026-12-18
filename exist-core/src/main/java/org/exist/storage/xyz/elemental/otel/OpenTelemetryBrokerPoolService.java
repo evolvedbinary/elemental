@@ -40,6 +40,7 @@ import org.exist.storage.BrokerPoolService;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.exporter.otlp.logs.OtlpGrpcLogRecordExporter;
 import io.opentelemetry.exporter.otlp.metrics.OtlpGrpcMetricExporter;
+import io.opentelemetry.exporter.otlp.trace.OtlpGrpcSpanExporter;
 import io.opentelemetry.instrumentation.runtimetelemetry.RuntimeTelemetry;
 import io.opentelemetry.sdk.OpenTelemetrySdk;
 import io.opentelemetry.sdk.logs.SdkLoggerProvider;
@@ -48,6 +49,9 @@ import io.opentelemetry.sdk.logs.export.BatchLogRecordProcessor;
 import io.opentelemetry.sdk.metrics.SdkMeterProvider;
 import io.opentelemetry.sdk.metrics.export.PeriodicMetricReader;
 import io.opentelemetry.sdk.resources.Resource;
+import io.opentelemetry.sdk.trace.SdkTracerProvider;
+import io.opentelemetry.sdk.trace.SdkTracerProviderBuilder;
+import io.opentelemetry.sdk.trace.export.BatchSpanProcessor;
 import org.exist.storage.BrokerPoolServiceException;
 import org.exist.storage.cache.CacheInfo;
 import org.exist.storage.lock.LockTable;
@@ -108,6 +112,7 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
 
         private List<PeriodicMetricReader> periodicMetricReaderList = new ArrayList<>();
         private List<BatchLogRecordProcessor> logRecordProcessorList = new ArrayList<>();
+        private List<BatchSpanProcessor> spanProcessorList = new ArrayList<>();
 
         @Override
         public void configure(final Configuration configuration) throws BrokerPoolServiceException {
@@ -137,6 +142,12 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
                                                         .build())
                                         .build();
                         this.logRecordProcessorList.add(logRecordProcessor);
+                        final BatchSpanProcessor spanProcessor = BatchSpanProcessor.builder(
+                                        OtlpGrpcSpanExporter.builder()
+                                                        .setEndpoint(String.valueOf(exporter.collecctorUri()))
+                                                        .build())
+                                        .build();
+                        this.spanProcessorList.add(spanProcessor);
                 }
 
         }
@@ -176,9 +187,19 @@ public class OpenTelemetryBrokerPoolService implements BrokerPoolService {
 
                 final SdkLoggerProvider loggerProvider = loggerProviderBuilder.build();
 
+                final SdkTracerProviderBuilder tracerProviderBuilder = SdkTracerProvider.builder()
+                                .setResource(resource);
+
+                for (BatchSpanProcessor spanProcessor : spanProcessorList) {
+                        tracerProviderBuilder.addSpanProcessor(spanProcessor);
+                }
+
+                final SdkTracerProvider tracerProvider = tracerProviderBuilder.build();
+
                 this.openTelemetrySdk = OpenTelemetrySdk.builder()
                                 .setMeterProvider(meterProvider)
                                 .setLoggerProvider(loggerProvider)
+                                .setTracerProvider(tracerProvider)
                                 .buildAndRegisterGlobal();
 
                 // register the JVM instruments
